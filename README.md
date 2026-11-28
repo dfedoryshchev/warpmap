@@ -327,8 +327,9 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   `baseline` / `diff` count cycles the same way. under `verbatimModuleSyntax` a braced list of
   types alone still loads its module, which this does not see
 - `god <dir>` - over-central modules: files whose fan-in + fan-out is 20 or more, the same line
-  the report's god-module finding and the `baseline` / `diff` count use; `--all` ranks every file
-  with an import edge
+  the report's god-module finding and the `baseline` / `diff` count use. a file that only
+  re-exports (`export ... from`, `export * from`) is a barrel, not a god module: it is left out
+  and one line says how many; `--all` ranks every file with an import edge, barrels included
 - `ownership <dir>` - knowledge risk: hotspots only one person has ever touched. when every
   commit in the window comes from one person it prints that one line instead of a row per file.
   `--json` prints `{"window_authors": <count>, "hotspots": [...]}`, each row the `file` and its

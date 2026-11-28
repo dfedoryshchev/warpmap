@@ -506,20 +506,21 @@ func godCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: warpmap god <dir>")
 		return 2
 	}
-	mods := graph.GodModules(graph.Build(sourceFiles(dir)))
+	g := graph.Build(sourceFiles(dir))
+	var mods []graph.Module
+	barrels := 0
 	if *all {
+		mods = graph.GodModules(g)
 		fmt.Println("files too many things depend on, or that depend on too much:")
 	} else {
-		n := 0
-		for n < len(mods) && mods[n].IsGod() {
-			n++
-		}
-		mods = mods[:n]
-		if n == 0 {
+		mods, barrels = graph.Gods(g)
+		if len(mods) == 0 && barrels == 0 {
 			fmt.Printf("no file has fan-in + fan-out of %d or more; --all ranks them anyway\n", graph.GodThreshold)
-			return 0
+		} else if len(mods) == 0 {
+			fmt.Printf("no file but a re-export barrel has fan-in + fan-out of %d or more\n", graph.GodThreshold)
+		} else {
+			fmt.Printf("god modules, fan-in + fan-out of %d or more:\n", graph.GodThreshold)
 		}
-		fmt.Printf("god modules, fan-in + fan-out of %d or more:\n", graph.GodThreshold)
 	}
 	limit := *top
 	if limit > len(mods) {
@@ -527,6 +528,13 @@ func godCmd(args []string) int {
 	}
 	for _, m := range mods[:limit] {
 		fmt.Printf("  in=%-3d out=%-3d %s\n", m.FanIn, m.FanOut, rel(dir, m.File))
+	}
+	if barrels > 0 {
+		unit := "barrels"
+		if barrels == 1 {
+			unit = "barrel"
+		}
+		fmt.Printf("%d re-export %s left out; --all ranks them anyway\n", barrels, unit)
 	}
 	return 0
 }

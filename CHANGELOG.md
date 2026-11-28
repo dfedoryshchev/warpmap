@@ -75,6 +75,13 @@ All notable changes to this project are documented in this file.
   code.
 
 ### Fixed
+- A re-export barrel is not a god module. A ts or js file whose statements are all
+  `export ... from` or `export * from` (comments and blank lines aside) only forwards its
+  folder, so its edges no longer rank it as a hub; `god` leaves it out and prints how many it
+  left out, and the report finding and the `baseline` / `diff` count use the same rule. A file
+  that re-exports and also holds code of its own is still ranked. A snapshot saved by an older
+  version counts more god modules, so it only reads lower after upgrading and never trips the
+  gate.
 - `dead` no longer lists files a tool loads by name or a runner sets up. Tool configs
   (`*.config.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`), files under a test directory
   (`tests/`, `test/`, `__tests__/`, `e2e/`) and a Python package's `__init__.py` and

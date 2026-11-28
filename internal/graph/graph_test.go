@@ -124,6 +124,27 @@ func TestGodModules(t *testing.T) {
 	}
 }
 
+func TestIsBarrelReadsStatementsNotLines(t *testing.T) {
+	for _, c := range []struct {
+		name, path, src string
+		want            bool
+	}{
+		{"star and named", "index.ts", "export * from './a';\nexport { b, c as d } from \"./b\"\n", true},
+		{"comments and blanks", "index.ts", "// all of it\n\n/* more\n export const x = 1; */\nexport * as ns from './a';\n", true},
+		{"type re-exports", "index.ts", "export type { T } from './t';\nexport type * from './u';\n", true},
+		{"multiline list", "index.ts", "export {\n  a,\n  b,\n} from './ab';\n", true},
+		{"own code", "index.ts", "export * from './a';\nexport const x = 1;\n", false},
+		{"import beside", "index.ts", "import { a } from './a';\nexport * from './b';\n", false},
+		{"export without from", "index.ts", "export { a };\n", false},
+		{"empty", "index.ts", "// nothing\n", false},
+		{"python", "__init__.py", "export * from './a';\n", false},
+	} {
+		if got := IsBarrel(c.path, c.src); got != c.want {
+			t.Errorf("%s: IsBarrel = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestIsGodCountsFanInAndFanOutTogetherFromTheThreshold(t *testing.T) {
 	for _, c := range []struct {
 		m    Module

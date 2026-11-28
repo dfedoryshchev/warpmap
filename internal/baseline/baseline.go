@@ -128,13 +128,8 @@ func CompareFunctions(before, after []Function) []FunctionChange {
 }
 
 func godCount(g graph.Graph) int {
-	n := 0
-	for _, m := range graph.GodModules(g) {
-		if m.IsGod() {
-			n++
-		}
-	}
-	return n
+	gods, _ := graph.Gods(g)
+	return len(gods)
 }
 
 // Capture computes a snapshot of the current state.

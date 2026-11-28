@@ -101,10 +101,8 @@ func Findings(g graph.Graph, dir string) []Finding {
 
 func findings(g graph.Graph, dir string) []Finding {
 	var fs []Finding
-	for _, m := range graph.GodModules(g) {
-		if !m.IsGod() {
-			break
-		}
+	gods, _ := graph.Gods(g)
+	for _, m := range gods {
 		f := relPath(dir, m.File)
 		fs = append(fs, Finding{
 			Severity:       High,

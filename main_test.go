@@ -1075,6 +1075,74 @@ func hubProject(t *testing.T, n int) string {
 	return dir
 }
 
+// barrelProject writes index.ts holding nothing but n re-exports, one file per
+// export; own, when set, is appended to the index as code of its own.
+func barrelProject(t *testing.T, n int, own string) string {
+	t.Helper()
+	dir := t.TempDir()
+	index := "// everything the folder offers\n\n"
+	for i := 0; i < n; i++ {
+		name := fmt.Sprintf("m%d", i)
+		if err := os.WriteFile(filepath.Join(dir, name+".ts"), []byte(fmt.Sprintf("export const %s = %d;\n", name, i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if i%2 == 0 {
+			index += fmt.Sprintf("export * from \"./%s\";\n", name)
+		} else {
+			index += fmt.Sprintf("export { %s } from \"./%s\"; /* named */\n", name, name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.ts"), []byte(index+own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestAReExportBarrelIsNotAGodModule(t *testing.T) {
+	dir := barrelProject(t, 25, "")
+	files := sourceFiles(dir)
+
+	out, code := captureStdout(t, func() int { return godCmd([]string{dir}) })
+	if code != 0 {
+		t.Fatalf("god exited %d", code)
+	}
+	if n := godRows(out); n != 0 {
+		t.Fatalf("god listed %d files for a barrel, output:\n%s", n, out)
+	}
+	if !strings.Contains(out, "1 re-export barrel left out") {
+		t.Fatalf("god does not say how many barrels it left out, output:\n%s", out)
+	}
+	for _, f := range report.Findings(graph.Build(files), dir) {
+		if f.RuleID == "god-module" {
+			t.Fatalf("report names a barrel as a god module: %s", f.Message)
+		}
+	}
+	if n := baseline.Capture(dir, files).GodModules; n != 0 {
+		t.Fatalf("baseline counts %d god modules for a barrel, want 0", n)
+	}
+}
+
+func TestAFileWithCodeOfItsOwnIsStillAGodModuleAmongItsReExports(t *testing.T) {
+	dir := barrelProject(t, 25, "export const registry = new Map();\n")
+	files := sourceFiles(dir)
+
+	out, _ := captureStdout(t, func() int { return godCmd([]string{dir}) })
+	if n := godRows(out); n != 1 || strings.Contains(out, "barrel") {
+		t.Fatalf("god want 1 row and no barrel line, output:\n%s", out)
+	}
+	if n := baseline.Capture(dir, files).GodModules; n != 1 {
+		t.Fatalf("baseline counts %d god modules, want 1", n)
+	}
+}
+
+func TestGodAllStillRanksTheBarrel(t *testing.T) {
+	dir := barrelProject(t, 25, "")
+	out, _ := captureStdout(t, func() int { return godCmd([]string{dir, "--all"}) })
+	if !strings.Contains(out, "index.ts") {
+		t.Fatalf("god --all leaves the barrel out:\n%s", out)
+	}
+}
+
 func godRows(out string) int {
 	n := 0
 	for _, line := range strings.Split(out, "\n") {
