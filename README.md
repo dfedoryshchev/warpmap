@@ -319,7 +319,14 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   a list that mixes types and values is a value import
 - `hotspots <dir>` - the files that change often AND are complex; start here. `--json` prints
   `{"measure": "cx" or "ccn", "hotspots": [...]}`, each row the `file`, `score`, `churn`,
-  `complexity` and `loc` (non-blank lines that are not comments, whichever measure ranked)
+  `complexity` and `loc` (non-blank lines that are not comments, whichever measure ranked).
+  in a workspace monorepo one busy package sets the scale for every file, so a quieter package's
+  hottest file can score near 0 and fall below the cut; `--by-package` ranks each package on its
+  own scale, `-n` rows each, packages in the order of their hottest file and files in no package
+  last. a package is a directory a root `package.json` `workspaces` glob or `pnpm-workspace.yaml`
+  names that holds its own `package.json`; Python workspaces are not read. with `--json` it prints
+  `{"measure": ..., "packages": [...]}`, each with its `package` (`""` for files in none), `files`,
+  `churn` and `hotspots`. a project that is not a workspace prints the plain ranking
 - `trace <dir> <file>` - blast radius: everything that depends on a file, shipped files first and
   tests after, with both counts; exits 2 when the file is not in the graph
 - `dead` / `cycles` - orphans, import cycles (one row per set of files that import each other,

@@ -47,18 +47,23 @@ func shipped(repoDir string, files []string) []string {
 
 func rank(repoDir string, files []string, churn Churn, measure func(string) (cx, loc int)) []Hotspot {
 	rows := make([]Hotspot, 0, len(files))
-	maxChurn, maxCx := 0, 1
 	for _, f := range files {
 		rel, _ := filepath.Rel(repoDir, f)
-		c := churn[filepath.ToSlash(rel)]
 		cx, loc := measure(f)
-		if c > maxChurn {
-			maxChurn = c
-		}
-		if cx > maxCx {
-			maxCx = cx
-		}
-		rows = append(rows, Hotspot{File: f, Churn: c, Complexity: cx, LOC: loc})
+		rows = append(rows, Hotspot{File: f, Churn: churn[filepath.ToSlash(rel)], Complexity: cx, LOC: loc})
+	}
+	return Rescale(rows)
+}
+
+// Rescale scores rows against the busiest and most complex among them alone, and
+// ranks them. Over one package of a monorepo it gives the package its own scale,
+// where the project-wide one would let the busiest package push its files to zero.
+func Rescale(rows []Hotspot) []Hotspot {
+	rows = append([]Hotspot(nil), rows...)
+	maxChurn, maxCx := 0, 1
+	for _, r := range rows {
+		maxChurn = max(maxChurn, r.Churn)
+		maxCx = max(maxCx, r.Complexity)
 	}
 	for i := range rows {
 		share := 1.0

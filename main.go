@@ -27,6 +27,7 @@ import (
 	"github.com/dfedoryshchev/warpmap/internal/report"
 	"github.com/dfedoryshchev/warpmap/internal/risk"
 	"github.com/dfedoryshchev/warpmap/internal/trace"
+	"github.com/dfedoryshchev/warpmap/internal/workspace"
 )
 
 // version is the single source of truth for the release string: the CLI prints it and
@@ -40,7 +41,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: warpmap <command> [args]")
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  analyze <dir>          dependency graph (--json, --dot)")
-	fmt.Fprintln(w, "  hotspots <dir>         rank files by churn x complexity (--months, default 6; --json)")
+	fmt.Fprintln(w, "  hotspots <dir>         rank files by churn x complexity (--months, default 6; --json; --by-package)")
 	fmt.Fprintln(w, "  trace <dir> <file>     blast radius of a file (--depth)")
 	fmt.Fprintln(w, "  dead <dir>             files nothing imports")
 	fmt.Fprintln(w, "  cycles <dir>           import cycles")
@@ -292,6 +293,7 @@ func hotspotsCmd(args []string) int {
 	fset := flag.NewFlagSet("hotspots", flag.ExitOnError)
 	top := fset.Int("n", 15, "how many to show")
 	asJSON := fset.Bool("json", false, "print the ranking as json")
+	byPackage := fset.Bool("by-package", false, "rank each workspace package on its own scale")
 	months := monthsFlag(fset)
 	dir := arg(parseArgs(fset, args), 0)
 	if dir == "" {
@@ -302,32 +304,93 @@ func hotspotsCmd(args []string) int {
 	churn, window := metrics.ProjectChurn(dir, files, int(*months))
 	ranked, column := rankHotspots(dir, files, churn)
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
-	limit := *top
-	if limit > len(ranked) {
-		limit = len(ranked)
+	if *byPackage {
+		ws := workspace.Load(dir)
+		if ws.Found() {
+			printPackageHotspots(dir, ws, ranked, column, *top, *asJSON)
+			return 0
+		}
+		fmt.Fprintln(os.Stderr, "by package: no workspace packages here (package.json `workspaces`, pnpm-workspace.yaml); ranking the project as one")
 	}
 	if *asJSON {
-		type row struct {
-			File       string  `json:"file"`
-			Score      float64 `json:"score"`
-			Churn      int     `json:"churn"`
-			Complexity int     `json:"complexity"`
-			LOC        int     `json:"loc"`
-		}
-		rows := []row{}
-		for _, h := range ranked[:limit] {
-			rows = append(rows, row{rel(dir, h.File), h.Score, h.Churn, h.Complexity, h.LOC})
-		}
 		writeJSON(os.Stdout, struct {
-			Measure  string `json:"measure"`
-			Hotspots []row  `json:"hotspots"`
-		}{column, rows})
+			Measure  string       `json:"measure"`
+			Hotspots []hotspotRow `json:"hotspots"`
+		}{column, hotspotRows(dir, ranked, *top)})
 		return 0
 	}
-	for _, h := range ranked[:limit] {
-		fmt.Printf("%.3f  churn=%-3d %s=%-4d %s\n", h.Score, h.Churn, column, h.Complexity, rel(dir, h.File))
-	}
+	printHotspots(dir, ranked, column, *top, "")
 	return 0
+}
+
+type hotspotRow struct {
+	File       string  `json:"file"`
+	Score      float64 `json:"score"`
+	Churn      int     `json:"churn"`
+	Complexity int     `json:"complexity"`
+	LOC        int     `json:"loc"`
+}
+
+func hotspotRows(dir string, ranked []metrics.Hotspot, top int) []hotspotRow {
+	rows := []hotspotRow{}
+	for _, h := range ranked[:min(top, len(ranked))] {
+		rows = append(rows, hotspotRow{rel(dir, h.File), h.Score, h.Churn, h.Complexity, h.LOC})
+	}
+	return rows
+}
+
+func printHotspots(dir string, ranked []metrics.Hotspot, column string, top int, indent string) {
+	for _, h := range ranked[:min(top, len(ranked))] {
+		fmt.Printf("%s%.3f  churn=%-3d %s=%-4d %s\n", indent, h.Score, h.Churn, column, h.Complexity, rel(dir, h.File))
+	}
+}
+
+// printPackageHotspots groups the project ranking by workspace package, rescores
+// each group on its own scale and caps it at top rows. Packages come in the order
+// of their hottest file in the project ranking; files in no package come last.
+func printPackageHotspots(dir string, ws workspace.Workspace, ranked []metrics.Hotspot, column string, top int, asJSON bool) {
+	var order []string
+	groups := map[string][]metrics.Hotspot{}
+	for _, h := range ranked {
+		p := ws.Package(rel(dir, h.File))
+		if _, seen := groups[p]; !seen && p != "" {
+			order = append(order, p)
+		}
+		groups[p] = append(groups[p], h)
+	}
+	if _, ok := groups[""]; ok {
+		order = append(order, "")
+	}
+	type pkg struct {
+		Package  string       `json:"package"`
+		Files    int          `json:"files"`
+		Churn    int          `json:"churn"`
+		Hotspots []hotspotRow `json:"hotspots"`
+	}
+	out := []pkg{}
+	for _, p := range order {
+		rows := metrics.Rescale(groups[p])
+		churn := 0
+		for _, h := range rows {
+			churn += h.Churn
+		}
+		if asJSON {
+			out = append(out, pkg{p, len(rows), churn, hotspotRows(dir, rows, top)})
+			continue
+		}
+		name := p
+		if name == "" {
+			name = "(outside any package)"
+		}
+		fmt.Printf("%s  %d files, churn %d\n", name, len(rows), churn)
+		printHotspots(dir, rows, column, top, "  ")
+	}
+	if asJSON {
+		writeJSON(os.Stdout, struct {
+			Measure  string `json:"measure"`
+			Packages []pkg  `json:"packages"`
+		}{column, out})
+	}
 }
 
 // rankHotspots takes complexity from lizard when it is on PATH and from the

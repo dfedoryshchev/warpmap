@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `hotspots --by-package` ranks each package of a workspace monorepo on its own scale. The
+  project-wide score is normalised against the busiest file anywhere, so one active package
+  pushed every other package's files toward 0 and out of the top rows. Packages come from the
+  root `package.json` `workspaces` (list or yarn's `packages` object) and `pnpm-workspace.yaml`,
+  `!` exclusions included; each heading gives the package's file count and churn, `-n` caps the
+  rows per package, and `--json` prints `packages` in place of `hotspots`. A project that is not
+  a workspace prints the plain ranking and says so on stderr. Python workspaces are not read
 - `testgap` and `risk`, on the command line and over MCP, read an lcov report when the project
   has one at `coverage/lcov.info` or `lcov.info`: a file is tested when a line or function of it
   ran under the suite, so a file reached through a barrel no longer reads untested. Without a
