@@ -150,7 +150,7 @@ func handleCall(req request, sources func(string) []string) {
 	switch p.Name {
 	case "hotspots":
 		files := sources(p.Args.Dir)
-		churn, window := metrics.ProjectChurn(p.Args.Dir, files, 6)
+		churn, window := metrics.ProjectChurn(p.Args.Dir, files, metrics.Since{Months: 6})
 		ranked := metrics.Hotspots(p.Args.Dir, files, churn)
 		fmt.Fprintln(os.Stderr, window.Note(ranked))
 		for i, h := range ranked {

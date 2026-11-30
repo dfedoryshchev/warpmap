@@ -41,7 +41,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: warpmap <command> [args]")
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  analyze <dir>          dependency graph (--json, --dot)")
-	fmt.Fprintln(w, "  hotspots <dir>         rank files by churn x complexity (--months, default 6; --json; --by-package)")
+	fmt.Fprintln(w, "  hotspots <dir>         rank files by churn x complexity (--months, default 6, or --commits N; --json; --by-package)")
 	fmt.Fprintln(w, "  trace <dir> <file>     blast radius of a file (--depth)")
 	fmt.Fprintln(w, "  dead <dir>             files nothing imports")
 	fmt.Fprintln(w, "  cycles <dir>           import cycles")
@@ -268,25 +268,68 @@ func rel(dir, f string) string {
 	return filepath.ToSlash(r)
 }
 
-type monthsValue int
+const defaultMonths = 6
 
-func (m *monthsValue) String() string { return strconv.Itoa(int(*m)) }
+// windowFlags holds --months and --commits, which each name a churn window the
+// other cannot share. commits is 0 until --commits is given.
+type windowFlags struct {
+	months, commits int
+	monthsSet       bool
+}
 
-func (m *monthsValue) Set(s string) error {
+type monthsValue struct{ w *windowFlags }
+
+func (m monthsValue) String() string {
+	if m.w == nil {
+		return strconv.Itoa(defaultMonths)
+	}
+	return strconv.Itoa(m.w.months)
+}
+
+func (m monthsValue) Set(s string) error {
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 {
 		return errors.New("want a whole number of months, 1 or more")
 	}
-	*m = monthsValue(n)
+	if m.w.commits > 0 {
+		return errors.New("--months and --commits both set the churn window; give one")
+	}
+	m.w.months, m.w.monthsSet = n, true
 	return nil
 }
 
-// monthsFlag registers --months, how far back churn reads, on every command
-// that ranks by it.
-func monthsFlag(fset *flag.FlagSet) *monthsValue {
-	m := monthsValue(6)
-	fset.Var(&m, "months", "how many months of git history churn reads")
-	return &m
+type commitsValue struct{ w *windowFlags }
+
+func (c commitsValue) String() string {
+	if c.w == nil || c.w.commits == 0 {
+		return "0"
+	}
+	return strconv.Itoa(c.w.commits)
+}
+
+func (c commitsValue) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return errors.New("want a whole number of commits, 1 or more")
+	}
+	if c.w.monthsSet {
+		return errors.New("--months and --commits both set the churn window; give one")
+	}
+	c.w.commits = n
+	return nil
+}
+
+func (w *windowFlags) since() metrics.Since {
+	return metrics.Since{Months: w.months, Commits: w.commits}
+}
+
+// monthsFlag registers --months and --commits, how far back churn reads, on
+// every command that ranks by it.
+func monthsFlag(fset *flag.FlagSet) *windowFlags {
+	w := &windowFlags{months: defaultMonths}
+	fset.Var(monthsValue{w}, "months", "how many months of git history churn reads (default 6)")
+	fset.Var(commitsValue{w}, "commits", "read the latest N commits of git history instead of N months")
+	return w
 }
 
 func hotspotsCmd(args []string) int {
@@ -301,7 +344,7 @@ func hotspotsCmd(args []string) int {
 		return 2
 	}
 	files := rankedFiles(dir)
-	churn, window := metrics.ProjectChurn(dir, files, int(*months))
+	churn, window := metrics.ProjectChurn(dir, files, months.since())
 	ranked, column := rankHotspots(dir, files, churn)
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
 	if *byPackage {
@@ -675,7 +718,7 @@ func briefCmd(args []string) int {
 	abs := filepath.Join(dir, file)
 	files := sourceFiles(dir)
 	g := graph.Build(files)
-	churn, window := metrics.ProjectChurn(dir, files, int(*months))
+	churn, window := metrics.ProjectChurn(dir, files, months.since())
 	ranked := metrics.Hotspots(dir, files, churn)
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
 	rank, h := 0, metrics.Hotspot{}
@@ -717,7 +760,7 @@ func explainCmd(args []string) int {
 		return 2
 	}
 	files := sourceFiles(dir)
-	churn, window := metrics.ProjectChurn(dir, files, int(*months))
+	churn, window := metrics.ProjectChurn(dir, files, months.since())
 	g := graph.Build(files)
 	ranked := metrics.Hotspots(dir, files, churn)
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
@@ -780,7 +823,7 @@ func ownershipCmd(args []string) int {
 		return 2
 	}
 	files := rankedFiles(dir)
-	commits, window := metrics.ProjectCommits(dir, files, int(*months))
+	commits, window := metrics.ProjectCommits(dir, files, months.since())
 	ranked, _ := rankHotspots(dir, files, metrics.ChurnOf(commits))
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
 	authors := len(metrics.Authors(commits))
@@ -830,7 +873,7 @@ func couplingCmd(args []string) int {
 		return 2
 	}
 	files := rankedFiles(dir)
-	commits, window := metrics.ProjectCommits(dir, files, int(*months))
+	commits, window := metrics.ProjectCommits(dir, files, months.since())
 	if window.Err != nil {
 		fmt.Fprintln(os.Stderr, "coupling: no git history to read here")
 	} else {
@@ -1049,7 +1092,7 @@ func reportCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: warpmap report <dir>")
 		return 2
 	}
-	r := buildReport(dir, int(*months))
+	r := buildReport(dir, months.since())
 	doc := r.Markdown()
 	if *asJSON {
 		pack, err := r.JSON()
@@ -1072,9 +1115,9 @@ func reportCmd(args []string) int {
 
 // buildReport is the audit `report` and `collect` both write, with the run
 // facts only the command knows put into its scope.
-func buildReport(dir string, months int) report.Report {
+func buildReport(dir string, since metrics.Since) report.Report {
 	files := sourceFiles(dir)
-	commits, window := metrics.ProjectCommits(dir, files, months)
+	commits, window := metrics.ProjectCommits(dir, files, since)
 	r := report.Build(dir, files, metrics.ChurnOf(commits), commits, covreport.Adapter{})
 	fmt.Fprintln(os.Stderr, window.Note(r.Hotspots))
 	r.Version = version
@@ -1099,7 +1142,7 @@ func dashboardCmd(args []string) int {
 		return 2
 	}
 	files := sourceFiles(dir)
-	churn, window := metrics.ProjectChurn(dir, files, int(*months))
+	churn, window := metrics.ProjectChurn(dir, files, months.since())
 	ranked := metrics.Hotspots(dir, files, churn)
 	fmt.Fprintln(os.Stderr, window.Note(ranked))
 	g := graph.Build(files)

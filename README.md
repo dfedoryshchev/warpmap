@@ -58,7 +58,10 @@ complexity: internal (cx = lines of code + 3 x branch keywords); lizard on PATH 
 ```
 
 churn is how many commits touched the file in the last 6 months; `--months 24` reads further
-back, on every command that ranks by churn. cx is a structural proxy -
+back, on every command that ranks by churn. `--commits 74` reads the latest 74 commits instead,
+however old, so a repo that goes quiet keeps its ranking as the date moves; the window line then
+reads `churn: latest 74 commits, since <date of the oldest>`. give one of the two, not both: both
+is a usage error (exit 2). with a commit count, each nested repo is capped on its own. cx is a structural proxy -
 lines of code plus three for each branch keyword - not cyclomatic complexity. comments are left
 out of both counts (`//` and `/* */` in TS and JS, `#` and docstrings in Python), so a
 well-commented file does not read as riskier, while a string literal counts as code. the score is normalised
@@ -342,7 +345,7 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   `--json` prints `{"window_authors": <count>, "hotspots": [...]}`, each row the `file` and its
   count of `authors`, every row kept whatever the window holds
 - `coupling <dir>` - files that keep changing in the same commits with no import between them
-  (`-n`, `--json`, `--months`)
+  (`-n`, `--json`, `--months` or `--commits`)
 - `dashboard <dir>` - the hotspot ranking as a treemap on one html page
 - `collect <dir> -o <folder>` - the analysis in one folder, with no line of your source in it,
   for you to read before you send it to anyone

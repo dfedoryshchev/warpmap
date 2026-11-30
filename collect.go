@@ -55,7 +55,7 @@ func collectCmd(args []string) int {
 
 	folder := map[string][]byte{}
 	files := sourceFiles(dir)
-	pack, err := buildReport(dir, int(*months)).JSON()
+	pack, err := buildReport(dir, months.since()).JSON()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

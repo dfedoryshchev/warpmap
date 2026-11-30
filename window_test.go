@@ -139,10 +139,71 @@ func TestHotspotsReadsTheMonthsFlag(t *testing.T) {
 	if !strings.Contains(errOut, "churn: 1 commit in the last 36 months") {
 		t.Fatalf("stderr did not name the window that was read:\n%s", errOut)
 	}
-	m := monthsValue(6)
+	m := monthsValue{&windowFlags{months: 6}}
 	for _, bad := range []string{"0", "-1", "six"} {
 		if m.Set(bad) == nil {
 			t.Errorf("--months %s was accepted", bad)
+		}
+	}
+}
+
+// three commits touch a.ts, one per message below, newest last.
+func commitsProject(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	windowProject(t, dir)
+	gitIn(t, dir, "init")
+	gitIn(t, dir, "add", "--", "src")
+	gitIn(t, dir, "commit", "-m", "add the project")
+	for _, edit := range []string{"2", "3"} {
+		writeFiles(t, dir, map[string]string{"src/a.ts": "export const a = 1;\n// " + edit + "\n"})
+		gitIn(t, dir, "commit", "-am", "edit "+edit)
+	}
+	return dir
+}
+
+func TestHotspotsReadsTheLatestCommits(t *testing.T) {
+	dir := commitsProject(t)
+	out, errOut := hotspotsBoth(t, dir, "--commits", "2")
+	if line := lineFor(out, "src/a.ts"); !strings.Contains(line, "churn=2 ") {
+		t.Errorf("--commits 2 should count the two newest edits of a.ts, got %q in\n%s", line, out)
+	}
+	if line := lineFor(out, "src/busy.ts"); !strings.Contains(line, "churn=0 ") {
+		t.Errorf("busy.ts was only in the oldest commit, outside --commits 2, got %q in\n%s", line, out)
+	}
+	if !strings.Contains(errOut, "churn: latest 2 commits, since ") {
+		t.Errorf("stderr did not name the commit window:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "months") || !strings.Contains(errOut, "--commits widens") {
+		t.Errorf("a commit window still talks of months:\n%s", errOut)
+	}
+}
+
+func TestHotspotsDefaultWindowIsStillSixMonths(t *testing.T) {
+	dir := commitsProject(t)
+	out, errOut := hotspotsBoth(t, dir)
+	if line := lineFor(out, "src/a.ts"); !strings.Contains(line, "churn=3 ") {
+		t.Errorf("the default window should hold all three commits, got %q in\n%s", line, out)
+	}
+	if !strings.Contains(errOut, "churn: 3 commits in the last 6 months") {
+		t.Errorf("default window line changed:\n%s", errOut)
+	}
+}
+
+func TestMonthsAndCommitsExcludeEachOther(t *testing.T) {
+	for _, order := range [][2]string{{"months", "commits"}, {"commits", "months"}} {
+		w := &windowFlags{months: 6}
+		vals := map[string]interface{ Set(string) error }{"months": monthsValue{w}, "commits": commitsValue{w}}
+		if err := vals[order[0]].Set("3"); err != nil {
+			t.Fatalf("--%s 3 alone was refused: %v", order[0], err)
+		}
+		if vals[order[1]].Set("5") == nil {
+			t.Errorf("--%s then --%s was accepted", order[0], order[1])
+		}
+	}
+	for _, bad := range []string{"0", "-1", "many"} {
+		if (commitsValue{&windowFlags{}}).Set(bad) == nil {
+			t.Errorf("--commits %s was accepted", bad)
 		}
 	}
 }

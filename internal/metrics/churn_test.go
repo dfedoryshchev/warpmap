@@ -36,7 +36,7 @@ func TestGitChurnCountsOnePerFilePerCommit(t *testing.T) {
 	commitFiles(t, repo, "four", map[string]string{"top.ts": "t2\n"})
 	gitIn(t, repo, "-c", "user.name=Ada", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-m", "empty")
 
-	churn, commits, err := GitChurn(repo, 6)
+	churn, commits, err := GitChurn(repo, Since{Months: 6})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestGitChurnCountsOnePerFilePerCommit(t *testing.T) {
 		t.Fatalf("whole repo: got %v over %d commits, want %v over 4", churn, commits, want)
 	}
 
-	churn, commits, err = GitChurn(filepath.Join(repo, "pkg"), 6)
+	churn, commits, err = GitChurn(filepath.Join(repo, "pkg"), Since{Months: 6})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestGitChurnKeysANonASCIINameAsWritten(t *testing.T) {
 	commitFiles(t, repo, "one", map[string]string{name: "a\n"})
 	commitFiles(t, repo, "two", map[string]string{name: "b\n"})
 
-	churn, commits, err := GitChurn(repo, 6)
+	churn, commits, err := GitChurn(repo, Since{Months: 6})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestGitChurnCountsARenameWithNoSharedPartUnderTheNewName(t *testing.T) {
 	gitIn(t, repo, "mv", "lib/old.ts", "src/new.ts")
 	gitIn(t, repo, "-c", "user.name=Ada", "-c", "user.email=a@example.com", "commit", "-m", "two")
 
-	churn, _, err := GitChurn(repo, 6)
+	churn, _, err := GitChurn(repo, Since{Months: 6})
 	if err != nil {
 		t.Fatal(err)
 	}

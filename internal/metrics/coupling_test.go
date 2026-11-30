@@ -120,7 +120,7 @@ func TestHiddenCouplingOnARealHistory(t *testing.T) {
 		})
 	}
 	files := abs(repo, "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/a.test.ts")
-	commits, err := GitCommits(repo, 6)
+	commits, err := GitCommits(repo, Since{Months: 6})
 	if err != nil {
 		t.Fatal(err)
 	}

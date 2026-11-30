@@ -23,7 +23,18 @@ const ThinWindow = 20
 type Window struct {
 	Months  int
 	Commits int
-	Err     error
+	// Latest is the commit count the window was capped at, 0 for a window of months.
+	Latest int
+	// Oldest is the date of the earliest commit a Latest window holds.
+	Oldest string
+	Err    error
+}
+
+// Since says how far back churn reads: the last Months of history, or when
+// Commits is set the latest Commits commits whatever their age.
+type Since struct {
+	Months  int
+	Commits int
 }
 
 // Note is the line that says what the churn column rests on. ranked is the
@@ -44,15 +55,30 @@ func (w Window) Note(ranked []Hotspot) string {
 	case !churned && w.Commits > 0:
 		return window + ", none to a ranked file - ranked by complexity alone"
 	case !churned:
-		return window + " - ranked by complexity alone; --months widens the window"
+		return window + " - ranked by complexity alone; " + w.widener() + " widens the window"
 	case w.Commits < ThinWindow:
-		return fmt.Sprintf("%s - under %d, so churn differences are mostly noise; --months widens the window", window, ThinWindow)
+		return fmt.Sprintf("%s - under %d, so churn differences are mostly noise; %s widens the window", window, ThinWindow, w.widener())
 	}
 	return window
 }
 
-// Span is how much history the window holds: "12 commits in the last 6 months".
+func (w Window) widener() string {
+	if w.Latest > 0 {
+		return "--commits"
+	}
+	return "--months"
+}
+
+// Span is how much history the window holds: "12 commits in the last 6 months",
+// or "latest 74 commits, since 2026-05-01" for a window capped by count.
 func (w Window) Span() string {
+	if w.Latest > 0 {
+		s := "latest " + plural(w.Commits, "commit")
+		if w.Oldest != "" {
+			s += ", since " + w.Oldest
+		}
+		return s
+	}
 	return fmt.Sprintf("%s in the last %s", plural(w.Commits, "commit"), plural(w.Months, "month"))
 }
 
@@ -69,25 +95,30 @@ type Commit struct {
 	Hash  string
 	Name  string
 	Email string
+	Date  string
 	Files []string
 }
 
-// GitCommits reads the last windowMonths of history under dir, one Commit per
-// commit that changed something there. dir may sit below the repo root: only its
-// own changes count, keyed relative to it.
-func GitCommits(dir string, windowMonths int) ([]Commit, error) {
-	since := fmt.Sprintf("%d months ago", windowMonths)
-	out, err := gitcmd.Command(dir, "log", "--since", since, "--no-merges", "--no-ext-diff", "--no-textconv",
-		"--relative", "-z", "--numstat", "--format=%x00%H%x00%aN%x00%aE", "--", ".").Output()
+// GitCommits reads the window since covers under dir, one Commit per commit that
+// changed something there. dir may sit below the repo root: only its own changes
+// count, keyed relative to it. A commit count is applied after the pathspec, so
+// it counts commits that touched dir, not commits in the repo.
+func GitCommits(dir string, since Since) ([]Commit, error) {
+	window := "--since=" + fmt.Sprintf("%d months ago", since.Months)
+	if since.Commits > 0 {
+		window = fmt.Sprintf("--max-count=%d", since.Commits)
+	}
+	out, err := gitcmd.Command(dir, "log", window, "--no-merges", "--no-ext-diff", "--no-textconv",
+		"--relative", "-z", "--numstat", "--date=short", "--format=%x00%H%x00%aN%x00%aE%x00%ad", "--", ".").Output()
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(string(out)), nil
 }
 
-// parseLog reads `git log -z --numstat --format=%x00%H%x00%aN%x00%aE`. Every
-// field ends in NUL, so an empty field starts a commit, the next three are its
-// header, and each file is `added<TAB>deleted<TAB>path`, or for a rename an empty
+// parseLog reads `git log -z --numstat --date=short --format=%x00%H%x00%aN%x00%aE%x00%ad`.
+// Every field ends in NUL, so an empty field starts a commit, the next four are
+// its header, and each file is `added<TAB>deleted<TAB>path`, or for a rename an empty
 // path followed by the old and the new name as fields of their own.
 func parseLog(out string) []Commit {
 	fields := strings.Split(out, "\x00")
@@ -95,11 +126,11 @@ func parseLog(out string) []Commit {
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
 		if f == "" {
-			if i+3 >= len(fields) {
+			if i+4 >= len(fields) {
 				break
 			}
-			commits = append(commits, Commit{Hash: strings.TrimSpace(fields[i+1]), Name: fields[i+2], Email: fields[i+3]})
-			i += 3
+			commits = append(commits, Commit{Hash: strings.TrimSpace(fields[i+1]), Name: fields[i+2], Email: fields[i+3], Date: fields[i+4]})
+			i += 4
 			if i+1 < len(fields) {
 				// git ends the header with a newline before the first file, inside that file's field.
 				fields[i+1] = strings.TrimPrefix(fields[i+1], "\n")
@@ -138,11 +169,11 @@ func ChurnOf(commits []Commit) Churn {
 	return churn
 }
 
-// GitChurn walks the last windowMonths of history under dir and counts changes
+// GitChurn walks the window since covers under dir and counts changes
 // per file, and the commits that made them. dir may sit below the repo root:
 // only its own changes count, keyed relative to it.
-func GitChurn(dir string, windowMonths int) (Churn, int, error) {
-	commits, err := GitCommits(dir, windowMonths)
+func GitChurn(dir string, since Since) (Churn, int, error) {
+	commits, err := GitCommits(dir, since)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -151,8 +182,8 @@ func GitChurn(dir string, windowMonths int) (Churn, int, error) {
 
 // ProjectChurn is GitChurn for a project whose files may sit in more than one
 // repo; ProjectCommits says how each repo is read.
-func ProjectChurn(dir string, files []string, windowMonths int) (Churn, Window) {
-	commits, w := ProjectCommits(dir, files, windowMonths)
+func ProjectChurn(dir string, files []string, since Since) (Churn, Window) {
+	commits, w := ProjectCommits(dir, files, since)
 	return ChurnOf(commits), w
 }
 
@@ -161,13 +192,14 @@ func ProjectChurn(dir string, files []string, windowMonths int) (Churn, Window) 
 // The repo at dir is read as GitCommits reads it; every other repo that holds
 // one of files is asked about its own history, and its paths are keyed relative
 // to dir, where the lookups expect them. The window's error is GitCommits' for
-// dir, and only when no other repo answered either.
-func ProjectCommits(dir string, files []string, windowMonths int) ([]Commit, Window) {
-	w := Window{Months: windowMonths}
-	commits, err := GitCommits(dir, windowMonths)
+// dir, and only when no other repo answered either. A commit count caps each repo
+// on its own.
+func ProjectCommits(dir string, files []string, since Since) ([]Commit, Window) {
+	w := Window{Months: since.Months, Latest: since.Commits}
+	commits, err := GitCommits(dir, since)
 	answered := err == nil
 	for _, root := range nestedRepos(dir, files) {
-		nested, cerr := GitCommits(root, windowMonths)
+		nested, cerr := GitCommits(root, since)
 		if cerr != nil {
 			continue
 		}
@@ -186,6 +218,11 @@ func ProjectCommits(dir string, files []string, windowMonths int) ([]Commit, Win
 		}
 	}
 	w.Commits += len(commits)
+	for _, c := range commits {
+		if c.Date != "" && (w.Oldest == "" || c.Date < w.Oldest) {
+			w.Oldest = c.Date
+		}
+	}
 	if !answered {
 		w.Err = err
 	}

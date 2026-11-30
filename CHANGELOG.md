@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `--commits N` next to `--months` on every command that reads churn: the window is the latest N
+  non-merge commits that touched the project, however old, instead of the last N months. A repo
+  that goes quiet no longer loses its ranking as the date moves. The stderr window line reads
+  `churn: latest 74 commits, since <date of the oldest>`. The default stays 6 months, and giving
+  both flags is a usage error (exit 2)
 - `hotspots --by-package` ranks each package of a workspace monorepo on its own scale. The
   project-wide score is normalised against the busiest file anywhere, so one active package
   pushed every other package's files toward 0 and out of the top rows. Packages come from the
