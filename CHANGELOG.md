@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `report --sarif <file>`, repeatable, reads SARIF 2.1.0 logs through the findings seam: each run
+  is a source named by its tool, each result a finding with its rule id, message, a severity from
+  its level (or its rule's default) and its locations made project-relative; `pass` and
+  `notApplicable` results are left out and snippets are dropped from `raw`. The lead signals gain
+  the scanner findings that point into one of the top ten hotspots, hottest file first, as
+  `findings_in_hotspots` in the json. A log that cannot be read is named under the limitations;
+  a missing file is a usage error (exit 2). Without `--sarif` the report is unchanged
 - `--commits N` next to `--months` on every command that reads churn: the window is the latest N
   non-merge commits that touched the project, however old, instead of the last N months. A repo
   that goes quiet no longer loses its ranking as the date moves. The stderr window line reads

@@ -648,6 +648,67 @@ func TestReportCarriesTheFilesNoLineOfWhichRan(t *testing.T) {
 	}
 }
 
+func reportBoth(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	stderr = captureStderr(t, func() int {
+		stdout, code = captureStdout(t, func() int { return reportCmd(args) })
+		return code
+	})
+	return stdout, stderr, code
+}
+
+func TestReportJoinsSarifFindingsWithTheHotspots(t *testing.T) {
+	dir := t.TempDir()
+	windowProject(t, dir)
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "one")
+	scan := filepath.Join(t.TempDir(), "gitleaks.sarif")
+	log := `{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "gitleaks", "version": "8.18.4"}}, "results": [
+		{"ruleId": "generic-api-key", "message": {"text": "generic-api-key has detected secret for file src/busy.ts."},
+		 "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/busy.ts"}, "region": {"startLine": 3}}}]}]}]}`
+	if err := os.WriteFile(scan, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	md, _, code := reportBoth(t, dir, "--sarif", scan)
+	if code != 0 {
+		t.Fatalf("report --sarif exited %d", code)
+	}
+	if want := "- `src/busy.ts:3` - hotspot #1 (score 1.000) - **[medium] gitleaks generic-api-key** - generic-api-key has detected secret for file src/busy.ts.\n"; !strings.Contains(md, want) {
+		t.Fatalf("report --sarif does not join the finding to the hotspot, want\n%s\nin\n%s", want, md)
+	}
+	if want := "- **[medium] gitleaks generic-api-key** - generic-api-key has detected secret for file src/busy.ts. - `src/busy.ts:3`\n"; !strings.Contains(md, want) {
+		t.Fatalf("the finding is not in the findings list:\n%s", md)
+	}
+
+	plain, _, _ := reportBoth(t, dir)
+	if strings.Contains(plain, "scanner findings") || strings.Contains(plain, "gitleaks") {
+		t.Fatalf("report without --sarif carries the join:\n%s", plain)
+	}
+	pack, _, _ := reportBoth(t, dir, "--json")
+	if strings.Contains(pack, "findings_in_hotspots") {
+		t.Fatalf("report --json without --sarif carries the join key:\n%s", pack)
+	}
+}
+
+func TestReportNamesASarifFileItCannotRead(t *testing.T) {
+	dir := chainProject(t)
+	broken := filepath.Join(t.TempDir(), "broken.sarif")
+	if err := os.WriteFile(broken, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	md, _, code := reportBoth(t, dir, "--sarif", broken)
+	if code != 0 || !strings.Contains(md, "- not read: sarif - "+broken+": ") || !strings.Contains(md, "- coverage: partial\n") {
+		t.Fatalf("report exited %d and does not name the unreadable file as a limitation:\n%s", code, md)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.sarif")
+	_, stderr, code := reportBoth(t, dir, "--sarif", missing)
+	if code != 2 || !strings.Contains(stderr, missing) {
+		t.Fatalf("a --sarif file that is not there: exit %d, stderr %q; want 2 naming it", code, stderr)
+	}
+}
+
 func TestTraceAndRiskRefuseAFileThatIsNotInTheGraph(t *testing.T) {
 	dir := chainProject(t)
 	run := map[string]func() int{

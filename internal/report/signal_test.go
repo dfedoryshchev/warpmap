@@ -138,6 +138,99 @@ func TestASourceThatCouldNotBeReadIsALimitation(t *testing.T) {
 	}
 }
 
+type hotPack struct {
+	InHotspots *[]struct {
+		File       string  `json:"file"`
+		Line       int     `json:"line"`
+		Hotspot    int     `json:"hotspot"`
+		Score      float64 `json:"score"`
+		SourceTool string  `json:"source_tool"`
+		RuleID     string  `json:"rule_id"`
+		Severity   string  `json:"severity"`
+		Message    string  `json:"message"`
+	} `json:"findings_in_hotspots"`
+}
+
+func hotOf(t *testing.T, r Report) hotPack {
+	t.Helper()
+	raw, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p hotPack
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("%v\n%s", err, raw)
+	}
+	return p
+}
+
+const hotHeading = "### scanner findings in the top hotspots\n"
+
+// a scanner's finding inside a file the hotspot ranking already flags is the
+// one to read first, so the report lifts it into the lead signals.
+func TestAScannerFindingInAHotFileLeads(t *testing.T) {
+	dir := auditProject(t)
+	scan := tool{name: "gitleaks", fs: []signal.Finding{
+		{RuleID: "generic-api-key", Severity: signal.Med, Message: "in a file no commit touched", Locations: []signal.Location{{File: "src/leaf03.ts", Line: 1}}},
+		{RuleID: "generic-api-key", Severity: signal.Med, Message: "Generic API Key", Locations: []signal.Location{{File: "src/p.ts"}}},
+		{RuleID: "generic-api-key", Severity: signal.High, Message: "Generic API Key", Locations: []signal.Location{{File: "src/hub.ts", Line: 2}}},
+	}}
+	coverage := tool{name: "lcov", fs: []signal.Finding{
+		{RuleID: "never-ran", Severity: signal.Low, Message: "never ran", Locations: []signal.Location{{File: "src/hub.ts"}}},
+	}}
+	r := Build(dir, sources(t, dir), metrics.Churn{"src/hub.ts": 9, "src/p.ts": 4}, nil, coverage, scan)
+	r.JoinHotspots([]string{"gitleaks"})
+
+	md := r.Markdown()
+	want := hotHeading + "\n" +
+		"Findings read from SARIF that point into one of the top 10 hotspots, hottest file first.\n\n" +
+		"- `src/hub.ts:2` - hotspot #1 (score 1.000) - **[high] gitleaks generic-api-key** - Generic API Key\n" +
+		"- `src/p.ts` - hotspot #2 (score "
+	if !strings.Contains(md, want) {
+		t.Fatalf("the lead signals do not carry the joined findings, want\n%s\nin\n%s", want, md)
+	}
+	section := md[strings.Index(md, hotHeading):]
+	section = section[:strings.Index(section, "\n## ")]
+	if strings.Contains(section, "leaf03") || strings.Contains(section, "never-ran") {
+		t.Fatalf("the section joins a cold file or a source it was not asked to:\n%s", section)
+	}
+	if strings.Index(md, hotHeading) > strings.Index(md, "## findings\n") {
+		t.Fatalf("the joined findings are not in the lead signals:\n%s", md)
+	}
+
+	p := hotOf(t, r)
+	if p.InHotspots == nil || len(*p.InHotspots) != 2 {
+		t.Fatalf("the json does not carry the two joined findings: %+v", p.InHotspots)
+	}
+	first := (*p.InHotspots)[0]
+	if first.File != "src/hub.ts" || first.Line != 2 || first.Hotspot != 1 || first.Score != 1 ||
+		first.SourceTool != "gitleaks" || first.RuleID != "generic-api-key" || first.Severity != "high" || first.Message != "Generic API Key" {
+		t.Fatalf("the first joined finding reads %+v", first)
+	}
+}
+
+// with no scanner output given, the report is the one it was: no section, no
+// key in the json.
+func TestWithoutScannerOutputTheReportHasNoJoin(t *testing.T) {
+	dir := auditProject(t)
+	r := Build(dir, sources(t, dir), metrics.Churn{"src/hub.ts": 9}, nil)
+	if strings.Contains(r.Markdown(), "scanner findings") {
+		t.Fatalf("the markdown grew a section with nothing to join:\n%s", r.Markdown())
+	}
+	raw, _ := r.JSON()
+	if strings.Contains(string(raw), "findings_in_hotspots") {
+		t.Fatalf("the json grew a key with nothing to join:\n%s", raw)
+	}
+
+	r.JoinHotspots([]string{"semgrep"})
+	if !strings.Contains(r.Markdown(), hotHeading+"\nFindings read from SARIF that point into one of the top 10 hotspots, hottest file first.\n\n- none\n") {
+		t.Fatalf("a scanner with nothing in a hot file should read none:\n%s", r.Markdown())
+	}
+	if p := hotOf(t, r); p.InHotspots == nil || len(*p.InHotspots) != 0 {
+		t.Fatalf("with scanner output given the json key is an empty list, got %+v", p.InHotspots)
+	}
+}
+
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)

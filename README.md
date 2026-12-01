@@ -205,6 +205,27 @@ the first such source is lcov: when the project holds a report where `testgap` l
 report adds one `lcov` `never-ran` finding naming the files with lines to run of which none ran
 under the suite.
 
+the second is SARIF 2.1.0, which most scanners and linters can write (gitleaks, semgrep, ruff,
+ESLint through a formatter, Trivy and more). warpmap runs none of them: run the tool yourself and
+hand its log to `report` with `--sarif`, once per file:
+
+```
+$ gitleaks detect --redact --report-format sarif --report-path leaks.sarif
+$ warpmap report . --sarif leaks.sarif --sarif semgrep.sarif -o audit.md
+```
+
+each run in a log is a source named by its `tool.driver.name`; each result becomes a finding
+with the result's `ruleId`, its `message.text`, and a severity from its `level` (or its rule's
+default level): `error` is high, `warning` medium, `note` and `none` low, and no level at all
+reads as a warning, as SARIF defines it. results whose `kind` is `pass` or `notApplicable` are
+left out. each location's `artifactLocation.uri` becomes a project-relative path: a relative
+URI is read against the project, a `file://` URI or one under `originalUriBaseIds` is made
+relative to it, and a place outside the project is dropped from the finding. `raw` holds the
+result as the tool wrote it with every `snippet` taken out, since a secret scanner puts the
+matched text there. a `--sarif` file that is not there is a usage error (exit 2); one that is
+not SARIF 2.1.0 is named under the limitations as `sarif` and the rest of the report runs.
+`collect` does not take `--sarif`.
+
 each hotspot carries its `file`, `score`, `churn` and `complexity`, down the same top ten the
 markdown table prints. files are named relative to the project you pointed at, exactly as
 every other command names them, so the document and the json agree file for file and neither
@@ -224,6 +245,15 @@ comes from one person, the section says so in one line instead,
 `one author across the window: every file has a bus factor of 1`. in the json, `window_authors`
 is the number of people in the window and `held_by_one` lists the same rows, each with `file`,
 `author`, `commits`, `total` and `share` (0 to 1); it is empty when the window holds one author.
+
+third, with `--sarif` only, the scanner findings that point into one of the top ten hotspots,
+hottest file first: a secret or a lint error in a file that changes often and is complex is the
+one to read before the rest
+(`` `src/form.ts:12` - hotspot #2 (score 0.812) - **[high] semgrep js.no-eval** - ... ``). a
+hotspot with no churn in the window is not joined, and a finding with places in two hot files is
+listed at each. in the json it is `findings_in_hotspots`, each with `file`, `line`, `hotspot`
+(the rank), `score`, `source_tool`, `rule_id`, `severity` and `message`; without `--sarif`
+neither the section nor the key is there.
 
 ### then keep it from getting worse
 

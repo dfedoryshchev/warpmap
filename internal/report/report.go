@@ -29,6 +29,9 @@ type Report struct {
 	// Authors is how many people made the commits in the window.
 	Authors int
 	Held    []metrics.Held
+	// InHotspots are the scanner findings that point into a top hotspot, nil
+	// when no scanner output was given.
+	InHotspots []InHotspot
 
 	// Commit is HEAD of the repo at Dir, "" when Dir is not in one; Dirty is
 	// whether the tree under Dir had moved past it.
@@ -89,6 +92,42 @@ func Build(dir string, files []string, churn metrics.Churn, commits []metrics.Co
 	return r
 }
 
+// InHotspot is one place a scanner finding points at inside one of the top
+// hotspots: the hotspot's rank, from 1, and its score.
+type InHotspot struct {
+	Finding Finding
+	At      signal.Location
+	Rank    int
+	Score   float64
+}
+
+// JoinHotspots lists the findings of the named tools that point into one of
+// the top hotspots with any churn, hottest file first and in finding order
+// within a file. A finding with places in two hot files is listed at each.
+func (r *Report) JoinHotspots(tools []string) {
+	from := map[string]bool{}
+	for _, t := range tools {
+		from[t] = true
+	}
+	r.InHotspots = []InHotspot{}
+	for i, h := range top(r.Hotspots, topHotspots) {
+		if h.Churn == 0 {
+			continue
+		}
+		file := relPath(r.Dir, h.File)
+		for _, f := range r.Findings {
+			if !from[f.SourceTool] {
+				continue
+			}
+			for _, l := range f.Locations {
+				if l.File == file {
+					r.InHotspots = append(r.InHotspots, InHotspot{Finding: f, At: l, Rank: i + 1, Score: h.Score})
+				}
+			}
+		}
+	}
+}
+
 func topCoupled(p []metrics.Pair) []metrics.Pair {
 	return p[:min(topPairs, len(p))]
 }
@@ -132,6 +171,23 @@ func (r Report) Markdown() string {
 			relPath(r.Dir, h.File), h.Author, h.Commits, h.Total, 100*share(h))
 	}
 	b.WriteString("\n")
+
+	if r.InHotspots != nil {
+		b.WriteString("### scanner findings in the top hotspots\n\n")
+		fmt.Fprintf(&b, "Findings read from SARIF that point into one of the top %d hotspots, hottest file first.\n\n", topHotspots)
+		if len(r.InHotspots) == 0 {
+			b.WriteString("- none\n")
+		}
+		for _, j := range r.InHotspots {
+			at := j.At.File
+			if j.At.Line > 0 {
+				at = fmt.Sprintf("%s:%d", at, j.At.Line)
+			}
+			fmt.Fprintf(&b, "- `%s` - hotspot #%d (score %.3f) - **[%s] %s %s** - %s\n",
+				at, j.Rank, j.Score, j.Finding.Severity, j.Finding.SourceTool, j.Finding.RuleID, j.Finding.Message)
+		}
+		b.WriteString("\n")
+	}
 
 	if len(r.Findings) > 0 {
 		b.WriteString("## findings\n\n")
@@ -195,8 +251,20 @@ type pack struct {
 	Coupling      []Coupled     `json:"coupling"`
 	WindowAuthors int           `json:"window_authors"`
 	HeldByOne     []held        `json:"held_by_one"`
+	InHotspots    *[]inHotspot  `json:"findings_in_hotspots,omitempty"`
 	Findings      []packFinding `json:"findings"`
 	Hotspots      []ranked      `json:"hotspots"`
+}
+
+type inHotspot struct {
+	File       string          `json:"file"`
+	Line       int             `json:"line,omitempty"`
+	Hotspot    int             `json:"hotspot"`
+	Score      float64         `json:"score"`
+	SourceTool string          `json:"source_tool"`
+	RuleID     string          `json:"rule_id"`
+	Severity   signal.Severity `json:"severity"`
+	Message    string          `json:"message"`
 }
 
 type held struct {
@@ -257,6 +325,14 @@ func (r Report) JSON() ([]byte, error) {
 	}
 	for _, h := range r.Held {
 		p.HeldByOne = append(p.HeldByOne, held{File: relPath(r.Dir, h.File), Author: h.Author, Commits: h.Commits, Total: h.Total, Share: share(h)})
+	}
+	if r.InHotspots != nil {
+		joined := []inHotspot{}
+		for _, j := range r.InHotspots {
+			joined = append(joined, inHotspot{File: j.At.File, Line: j.At.Line, Hotspot: j.Rank, Score: j.Score,
+				SourceTool: j.Finding.SourceTool, RuleID: j.Finding.RuleID, Severity: j.Finding.Severity, Message: j.Finding.Message})
+		}
+		p.InHotspots = &joined
 	}
 	for _, f := range r.Findings {
 		p.Findings = append(p.Findings, packFinding{Finding: f, Kind: f.RuleID, Detail: f.Message, Files: Files(f)})
