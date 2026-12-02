@@ -187,6 +187,9 @@ func TestAnalyzeDotNamesFilesLikeEveryOtherCommand(t *testing.T) {
 		t.Fatalf("analyze exited %d", code)
 	}
 	want := "digraph deps {\n  rankdir=LR;\n" +
+		"  \"src/a.ts\";\n" +
+		"  \"src/b.ts\";\n" +
+		"  \"src/c.ts\";\n" +
 		"  \"src/a.ts\" -> \"src/b.ts\";\n" +
 		"  \"src/b.ts\" -> \"src/c.ts\";\n" +
 		"}\n"

@@ -94,6 +94,9 @@ All notable changes to this project are documented in this file.
   code.
 
 ### Fixed
+- `analyze --dot` drew only the files that appear in an edge, so a project reporting
+  `4 files, 1 import edges` rendered two nodes and a mostly unconnected codebase looked like a
+  small clean one. It now declares every file as a node, sorted by path, before the edges.
 - A re-export barrel is not a god module. A ts or js file whose statements are all
   `export ... from` or `export * from` (comments and blank lines aside) only forwards its
   folder, so its edges no longer rank it as a hub; `god` leaves it out and prints how many it
