@@ -782,7 +782,18 @@ comes from `git ls-files` (and `git check-ignore`, to tell an ignored folder fro
 and history from `git log`, each run as a local subprocess in the directory you pointed at or a
 repo found under it, with `core.fsmonitor` and `log.showSignature` switched off and
 `GIT_NO_LAZY_FETCH=1` set, so the repo's own config cannot make git start a hook or a
-`gpg.program`, or fetch the objects a partial clone lacks. `hotspots` and `ownership` also start
+`gpg.program`, or fetch the objects a partial clone lacks. before each git call warpmap reads
+the repo's git metadata the way git finds it - every `.git` from the directory up to the
+filesystem root, the `gitdir:` line when `.git` is a file, `commondir`, and
+`objects/info/alternates` under the git directory and the common one, alternates of alternates
+included - and does not start git when any of them names a network path (`\\host\share` or
+`//host/share`) or an absolute path outside the repository. on windows git opens such a path,
+and opening it makes windows sign in to that host with your account; git for windows refuses a network `gitdir:`
+from 2.55.0 unless `safe.directory` allows the repo, but not a network `commondir` or alternate. the command then runs as on a folder with
+no git, and one stderr line per repository says which file named what. relative paths, the
+kind submodules write and `git worktree add --relative-paths` writes, keep working; a linked
+worktree whose `.git` file holds an absolute path is refused. this covers warpmap's own git
+calls only, not the tools `collect` starts. `hotspots` and `ownership` also start
 `lizard --csv` when lizard is on
 your `PATH`. `collect` starts `gitleaks`, `lizard` and `jscpd`, each only when it is on your
 `PATH`.

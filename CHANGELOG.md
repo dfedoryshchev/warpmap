@@ -94,6 +94,15 @@ All notable changes to this project are documented in this file.
   code.
 
 ### Fixed
+- A repo someone handed over could point git at a network share. Its `commondir` or
+  `objects/info/alternates` can name `\\host\share\...` (and its `.git` file can too, which Git
+  for Windows refuses from 2.55.0 unless `safe.directory` allows the repo), and on Windows git
+  opens that path when warpmap reads the file list or the history, which makes Windows sign in
+  to the host with the user's account. warpmap now reads those files itself before starting git and, when one names a network
+  path or an absolute path outside the repository, runs as it does on a folder with no git and
+  says on stderr, once per repository, which file named what. Relative paths, as submodules
+  write them, keep working; a linked worktree whose `.git` file holds an absolute path is now
+  read without git
 - `analyze --dot` drew only the files that appear in an edge, so a project reporting
   `4 files, 1 import edges` rendered two nodes and a mostly unconnected codebase looked like a
   small clean one. It now declares every file as a node, sorted by path, before the edges.

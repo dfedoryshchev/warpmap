@@ -21,6 +21,9 @@ func TestMain(m *testing.M) {
 	if spec, ok := os.LookupEnv("WARPMAP_FAKE_LIZARD"); ok {
 		os.Exit(fakeLizard(os.Args[1:], spec))
 	}
+	if marker, ok := os.LookupEnv("WARPMAP_FAKE_GIT"); ok {
+		os.Exit(fakeGit(marker))
+	}
 	if s, ok := os.LookupEnv("WARPMAP_FAKE_SEED"); ok {
 		os.Exit(fakeTool(os.Args, s))
 	}
