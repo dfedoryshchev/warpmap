@@ -177,29 +177,46 @@ file (a package import is expected to leave the project; a relative one that res
 a stylesheet, an asset, or an import warpmap missed); and how many edges name only types. warpmap
 reads source text and never builds, installs or runs the project, and the report says so.
 
-each finding carries an `id`, `severity`, `kind`, `detail` and `recommendation`, and `files`: every
-file behind it, the god module itself, the files of one import cycle, or the files nothing
-imports. a cycle is every file that reaches the others through imports, reported once however
-many loops run through it; when it is a single loop its files are in the order they import each
-other, otherwise in path order. the `detail` names them too, in both formats, and stops
-after ten with `and <n> more`; `files` always holds the whole list.
+what warpmap measures about how the code is kept - god modules, import cycles, dead code, the
+untested share and the type-only edge share - sits in its own maturity section, after the
+findings and apart from them. it is measurements, not a rating: each row is a count (out of how
+many, for the two shares), how it was measured, and the files behind it, and there is no score
+and no severity. a row that found nothing reads `none`, so a check that ran is never a missing
+line:
 
-the `id` is `wm-<kind>-<hash>`, the hash taken over the kind and the project-relative files behind
-the finding, so a later run on the same code, on any machine, gives the same id and a fix can be
-tracked against it. a god module's id follows its file and a cycle's follows its set of files;
-there is one dead-code finding per project, so its id stays put as its files are deleted.
+```
+### untested: 70 of 99 source files (71%)
 
-findings have one shape whichever tool produced them, so a finding read from another tool's
-output sits in the same list as warpmap's own: `source_tool`, `rule_id` (the tool's own name for
-the check), `severity`, `message`, `locations` (each a `file` and, when the finding points inside
-it, a 1-based `line`) and, for an ingested finding, `raw`, the record as the tool wrote it.
-warpmap's own findings have `source_tool` `warpmap`, their kind as `rule_id`, their detail as
-`message` and their files as `locations`; `kind`, `detail` and `files` stay alongside. only
-warpmap's own findings carry an `id`: an ingested one is known by its tool and rule, and warpmap
-never gives it an id of its own. ingested findings follow warpmap's in the markdown with the tool
-and rule in the label and their places as `file:line`. a tool whose output is there but cannot be
-read is named under the limitations (`unread_sources` in the json) and makes the coverage
-`partial`; the rest of the report still runs.
+Measured as source files no test imports (an import edge from a test, not a line that ran); 3 files that tests import only for their types not counted.
+
+- `wm-untested-b5cb4d3c` 70 files: dev/App.tsx, dev/main.tsx, ...
+```
+
+god modules are files whose imports in plus imports out reach 20, re-export barrels left out; a
+cycle is every file that reaches the others through imports, reported once however many loops run
+through it, type-only imports left out; when it is a single loop its files are in the order they
+import each other, otherwise in path order. dead code is the files nothing imports, entry points,
+tool configs and test files left out. untested reads the lcov report `testgap` reads when there is
+one (a file none of whose lines ran) and the import edge otherwise, and says which. the type-only
+edges are the imports that name only types, listed by the files that hold them. in the json it is
+`maturity`, one entry per row with `kind`, `count`, `of` (the shares only), `measured` and `items`,
+each item an `id`, a `detail` and `files`. the `detail` names the files too and stops after ten
+with `and <n> more`; `files` always holds the whole list.
+
+each item's `id` is `wm-<kind>-<hash>`, the hash taken over the kind and the project-relative files
+behind it, so a later run on the same code, on any machine, gives the same id and a fix can be
+tracked against it. a god module's id follows its file and a cycle's follows its set of files; dead
+code, untested and type-only edges are one item per project, so their ids stay put as their files
+change.
+
+the findings are what other tools found, one shape whichever tool produced them: `source_tool`,
+`rule_id` (the tool's own name for the check), `severity`, `message`, `locations` (each a `file`
+and, when the finding points inside it, a 1-based `line`) and `raw`, the record as the tool wrote
+it; `kind`, `detail` and `files` stay alongside. warpmap never gives an ingested finding an id of
+its own: it is known by its tool and rule. in the markdown each has the tool and rule in its label
+and its places as `file:line`. a tool whose output is there but cannot be read is named under the
+limitations (`unread_sources` in the json) and makes the coverage `partial`; the rest of the report
+still runs.
 
 the first such source is lcov: when the project holds a report where `testgap` looks for one, the
 report adds one `lcov` `never-ran` finding naming the files with lines to run of which none ran
@@ -229,8 +246,8 @@ not SARIF 2.1.0 is named under the limitations as `sarif` and the rest of the re
 each hotspot carries its `file`, `score`, `churn` and `complexity`, down the same top ten the
 markdown table prints. files are named relative to the project you pointed at, exactly as
 every other command names them, so the document and the json agree file for file and neither
-carries a path off the machine that ran the audit. `findings` and `hotspots` are always
-lists, empty ones included, so nothing has to special-case a project with nothing to report.
+carries a path off the machine that ran the audit. `findings`, `maturity` and `hotspots` are
+always lists, empty ones included, so nothing has to special-case a project with nothing to report.
 
 the report opens with its lead signals, above the findings. first, the files that keep changing
 together with no import between them ([below](#files-that-change-together)), up to ten pairs. in
@@ -367,7 +384,7 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   `baseline` / `diff` count cycles the same way. under `verbatimModuleSyntax` a braced list of
   types alone still loads its module, which this does not see
 - `god <dir>` - over-central modules: files whose fan-in + fan-out is 20 or more, the same line
-  the report's god-module finding and the `baseline` / `diff` count use. a file that only
+  the report's god-module maturity row and the `baseline` / `diff` count use. a file that only
   re-exports (`export ... from`, `export * from`) is a barrel, not a god module: it is left out
   and one line says how many; `--all` ranks every file with an import edge, barrels included
 - `ownership <dir>` - knowledge risk: hotspots only one person has ever touched. when every

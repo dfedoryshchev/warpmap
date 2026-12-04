@@ -19,9 +19,9 @@ type Input struct {
 	SHA256 string `json:"sha256"`
 }
 
-// the checks a report runs, by the ids its findings and sections use.
+// the checks a report runs, by the ids its rows and sections use.
 var (
-	graphRules   = []string{"cycle", "dead-code", "god-module", "hotspots"}
+	graphRules   = []string{"cycle", "dead-code", "god-module", "hotspots", "type-only-edges", "untested"}
 	historyRules = []string{"coupling", "held-by-one"}
 )
 

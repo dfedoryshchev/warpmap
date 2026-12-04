@@ -23,7 +23,10 @@ type Report struct {
 	Edges    int
 	Coupling []metrics.Pair
 	Hotspots []metrics.Hotspot
+	// Findings are what other tools found; warpmap's own graph checks are
+	// measured under Maturity instead.
 	Findings []Finding
+	Maturity []Measure
 	// Unread are the sources whose findings could not be read.
 	Unread []signal.Unread
 	// Authors is how many people made the commits in the window.
@@ -60,7 +63,7 @@ const OneAuthor = "one author across the window: every file has a bus factor of 
 
 // Build runs the analyses and assembles a report for a project. commits is the
 // history churn was counted from; the coupled pairs and the author count come
-// from it. The findings of each adapter follow warpmap's own, in adapter order.
+// from it. The findings are the adapters', in adapter order.
 func Build(dir string, files []string, churn metrics.Churn, commits []metrics.Commit, adapters ...signal.Adapter) Report {
 	g := graph.Build(files)
 	r := Report{
@@ -70,11 +73,12 @@ func Build(dir string, files []string, churn metrics.Churn, commits []metrics.Co
 		Coupling: metrics.HiddenCoupling(dir, files, g, commits),
 		Hotspots: metrics.Hotspots(dir, files, churn),
 		Authors:  len(metrics.Authors(commits)),
+		Maturity: measure(dir, files, g),
 
 		Specifiers: g.Specifiers,
 		Parsed:     byExt(files),
 	}
-	r.Findings, r.Unread = signal.Collect(dir, append([]signal.Adapter{graphFindings{g}}, adapters...)...)
+	r.Findings, r.Unread = signal.Collect(dir, adapters...)
 	for _, e := range g.Edges {
 		if e.TypeOnly {
 			r.TypeOnlyEdges++
@@ -196,6 +200,7 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	r.writeMaturity(&b)
 
 	b.WriteString("## hotspots\n\n")
 	b.WriteString("| score | churn | complexity | file |\n| ----- | ----- | ---------- | ---- |\n")
@@ -205,20 +210,11 @@ func (r Report) Markdown() string {
 	return b.String()
 }
 
-// writeFinding renders warpmap's own findings by id and rule, their message
-// already naming the files, and an ingested one by its tool and rule with the
-// places it points at.
+// writeFinding renders an ingested finding by its tool and rule with the places
+// it points at.
 func writeFinding(b *strings.Builder, f Finding) {
-	b.WriteString("- ")
-	if f.ID != "" {
-		fmt.Fprintf(b, "`%s` ", f.ID)
-	}
-	rule := f.RuleID
-	if f.SourceTool != signal.Warpmap {
-		rule = f.SourceTool + " " + f.RuleID
-	}
-	fmt.Fprintf(b, "**[%s] %s** - %s", f.Severity, rule, f.Message)
-	if f.SourceTool != signal.Warpmap && len(f.Locations) > 0 {
+	fmt.Fprintf(b, "- **[%s] %s %s** - %s", f.Severity, f.SourceTool, f.RuleID, f.Message)
+	if len(f.Locations) > 0 {
 		at := make([]string, len(f.Locations))
 		for i, l := range f.Locations {
 			at[i] = "`" + l.File + "`"
@@ -253,6 +249,7 @@ type pack struct {
 	HeldByOne     []held        `json:"held_by_one"`
 	InHotspots    *[]inHotspot  `json:"findings_in_hotspots,omitempty"`
 	Findings      []packFinding `json:"findings"`
+	Maturity      []measured    `json:"maturity"`
 	Hotspots      []ranked      `json:"hotspots"`
 }
 
@@ -321,6 +318,7 @@ func (r Report) JSON() ([]byte, error) {
 		Coupling:      CoupledPairs(topCoupled(r.Coupling)),
 		HeldByOne:     []held{},
 		Findings:      []packFinding{},
+		Maturity:      r.maturityJSON(),
 		Hotspots:      []ranked{},
 	}
 	for _, h := range r.Held {

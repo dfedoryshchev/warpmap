@@ -20,13 +20,17 @@ type decoded struct {
 	Files    int `json:"files"`
 	Edges    int `json:"edges"`
 	Findings []struct {
-		ID             string   `json:"id"`
-		Severity       string   `json:"severity"`
-		Kind           string   `json:"kind"`
-		Detail         string   `json:"detail"`
-		Recommendation string   `json:"recommendation"`
-		Files          []string `json:"files"`
+		ID string `json:"id"`
 	} `json:"findings"`
+	Maturity []struct {
+		Kind  string `json:"kind"`
+		Count int    `json:"count"`
+		Items []struct {
+			ID     string   `json:"id"`
+			Detail string   `json:"detail"`
+			Files  []string `json:"files"`
+		} `json:"items"`
+	} `json:"maturity"`
 	Hotspots []struct {
 		File       string  `json:"file"`
 		Score      float64 `json:"score"`
@@ -60,26 +64,27 @@ func TestJSONStatesWhatTheMarkdownStates(t *testing.T) {
 		t.Fatalf("the markdown summary does not match the json one, want\n%s\ngot\n%s", want, md)
 	}
 
-	if len(got.Findings) != len(r.Findings) {
-		t.Fatalf("json carries %d findings, the report holds %d", len(got.Findings), len(r.Findings))
-	}
-	if len(got.Findings) < 3 {
-		t.Fatalf("the fixture stopped producing findings to compare: %+v", got.Findings)
+	if len(got.Maturity) != len(r.Maturity) {
+		t.Fatalf("json carries %d maturity rows, the report holds %d", len(got.Maturity), len(r.Maturity))
 	}
 	kinds := map[string]bool{}
-	for i, f := range got.Findings {
-		kinds[f.Kind] = true
-		line := fmt.Sprintf("- `%s` **[%s] %s** - %s\n  - %s\n", f.ID, f.Severity, f.Kind, f.Detail, f.Recommendation)
-		if !strings.Contains(md, line) {
-			t.Fatalf("finding %d is not in the markdown:\n%s", i, line)
+	for i, m := range got.Maturity {
+		if m.Kind != r.Maturity[i].Kind || m.Count != r.Maturity[i].Count {
+			t.Fatalf("row %d reordered or recounted: json has %s %d, the report %s %d", i, m.Kind, m.Count, r.Maturity[i].Kind, r.Maturity[i].Count)
 		}
-		if f.Severity != string(r.Findings[i].Severity) || f.Kind != r.Findings[i].RuleID {
-			t.Fatalf("finding %d reordered: json has [%s] %s, the report has [%s] %s", i, f.Severity, f.Kind, r.Findings[i].Severity, r.Findings[i].RuleID)
+		if !strings.Contains(md, "### "+r.Maturity[i].heading()+"\n") {
+			t.Fatalf("row %d is not headed in the markdown: %s", i, r.Maturity[i].heading())
+		}
+		for _, it := range m.Items {
+			kinds[m.Kind] = true
+			if line := fmt.Sprintf("- `%s` %s\n", it.ID, it.Detail); !strings.Contains(md, line) {
+				t.Fatalf("%s item is not in the markdown:\n%s", m.Kind, line)
+			}
 		}
 	}
 	for _, k := range []string{"god-module", "cycle", "dead-code"} {
 		if !kinds[k] {
-			t.Fatalf("the fixture no longer produces a %s finding: %+v", k, got.Findings)
+			t.Fatalf("the fixture no longer produces a %s item: %+v", k, got.Maturity)
 		}
 	}
 
@@ -122,10 +127,10 @@ func TestJSONNamesFilesRelativeToTheProject(t *testing.T) {
 	}
 }
 
-// a finding a reader cannot act on without re-running another command is a
-// count, not a finding: each one has to name the files behind it, in the
-// document and in the pack.
-func TestEveryFindingNamesItsFiles(t *testing.T) {
+// a measurement a reader cannot act on without re-running another command is a
+// bare count: each item has to name the files behind it, in the document and in
+// the pack.
+func TestEveryMaturityItemNamesItsFiles(t *testing.T) {
 	dir := auditProject(t)
 	r := Build(dir, sources(t, dir), metrics.Churn{}, nil)
 	raw, err := r.JSON()
@@ -138,8 +143,18 @@ func TestEveryFindingNamesItsFiles(t *testing.T) {
 	}
 	md := r.Markdown()
 
+	type item struct {
+		Kind, Detail string
+		Files        []string
+	}
+	var items []item
+	for _, m := range got.Maturity {
+		for _, it := range m.Items {
+			items = append(items, item{m.Kind, it.Detail, it.Files})
+		}
+	}
 	byKind := map[string][]string{}
-	for _, f := range got.Findings {
+	for _, f := range items {
 		if len(f.Files) == 0 {
 			t.Fatalf("the %s finding names no files: %+v", f.Kind, f)
 		}

@@ -42,14 +42,6 @@ func Files(f Finding) []string {
 	return out
 }
 
-// graphFindings is the adapter for the findings warpmap reads off its own
-// import graph.
-type graphFindings struct{ g graph.Graph }
-
-func (graphFindings) Tool() string { return signal.Warpmap }
-
-func (a graphFindings) Findings(dir string) ([]Finding, error) { return Findings(a.g, dir), nil }
-
 func relPath(dir, f string) string {
 	r, err := filepath.Rel(dir, f)
 	if err != nil {
@@ -85,7 +77,9 @@ func findingID(kind string, subject []string) string {
 	return "wm-" + kind + "-" + hex.EncodeToString(sum[:4])
 }
 
-// Findings turns the graph analyses into ranked, actionable findings.
+// Findings is what the graph analyses found, one item per god module and per
+// cycle and one for the dead code, each under its id: the items the maturity
+// rows list.
 func Findings(g graph.Graph, dir string) []Finding {
 	fs := findings(g, dir)
 	for i, f := range fs {
@@ -105,11 +99,9 @@ func findings(g graph.Graph, dir string) []Finding {
 	for _, m := range gods {
 		f := relPath(dir, m.File)
 		fs = append(fs, Finding{
-			Severity:       High,
-			RuleID:         "god-module",
-			Message:        fmt.Sprintf("%s (in=%d out=%d)", f, m.FanIn, m.FanOut),
-			Recommendation: "too central; a change here has a wide blast radius - split responsibilities",
-			Locations:      locations([]string{f}),
+			RuleID:    "god-module",
+			Message:   fmt.Sprintf("%s (in=%d out=%d)", f, m.FanIn, m.FanOut),
+			Locations: locations([]string{f}),
 		})
 	}
 	for _, c := range graph.Cycles(g) {
@@ -119,21 +111,17 @@ func findings(g graph.Graph, dir string) []Finding {
 			sep = " -> "
 		}
 		fs = append(fs, Finding{
-			Severity:       Med,
-			RuleID:         "cycle",
-			Message:        fmt.Sprintf("import cycle across %d files: %s", len(files), name(files, sep)),
-			Recommendation: "break it - extract the shared piece into a third module",
-			Locations:      locations(files),
+			RuleID:    "cycle",
+			Message:   fmt.Sprintf("import cycle across %d files: %s", len(files), name(files, sep)),
+			Locations: locations(files),
 		})
 	}
 	if files := relPaths(dir, graph.Orphans(dir, g)); len(files) > 0 {
 		sort.Strings(files)
 		fs = append(fs, Finding{
-			Severity:       Low,
-			RuleID:         "dead-code",
-			Message:        fmt.Sprintf("%d files nothing imports: %s", len(files), name(files, ", ")),
-			Recommendation: "confirm they are entry points, or delete them",
-			Locations:      locations(files),
+			RuleID:    "dead-code",
+			Message:   fmt.Sprintf("%d files nothing imports: %s", len(files), name(files, ", ")),
+			Locations: locations(files),
 		})
 	}
 	return fs

@@ -33,9 +33,9 @@ All notable changes to this project are documented in this file.
   for the files none of whose lines ran
 - Findings take one shape whichever tool produced them: `source_tool`, `rule_id`, `severity`,
   `message`, `locations` (file and, when there is one, line) and the tool's own record as `raw`.
-  `report` reads warpmap's own findings through the same seam a reader of another tool's output
-  plugs into, so ingested findings land in the same list after warpmap's, keep their tool's rule
-  id and get no warpmap `id`; a source that cannot be read is named under the limitations as
+  `report` reads another tool's output through this seam: ingested findings land in the findings
+  register, keep their tool's rule id and get no warpmap `id`, while warpmap's own measurements
+  sit in the maturity section; a source that cannot be read is named under the limitations as
   `unread_sources` and makes the coverage `partial`. The json keeps `kind`, `detail` and `files`
   beside the new fields
 - `report` opens with the scope of the run and its limitations, in markdown and as `scope` and
@@ -71,6 +71,13 @@ All notable changes to this project are documented in this file.
   comment headline names which warning it was
 
 ### Changed
+- `report` measures god modules, import cycles and dead code in a maturity section of its own,
+  after the findings and apart from them, with two more rows: the untested share (from the lcov
+  report when there is one, the import edge otherwise) and the type-only edge share. Each row is a
+  count, how it was measured, and the files behind it under `wm-<kind>-<hash>` ids, with no score
+  and no severity; a row that found nothing reads `none`. The json carries it as `maturity`, and
+  `findings` now holds only what other tools found. The god-module, cycle and dead-code ids are
+  unchanged; `untested` and `type-only-edges` join `unsupported_rule_ids` when nothing was parsed
 - `diff` has a second tier: complexity growth is `verdict: WARN` and exits 0, while a new cycle,
   god module or dead file is still `RISK UP` and exits 1. The complexity term is weighed by
   magnitude, `net complexity` on the summary line (what the shipped files gained, less what they

@@ -57,29 +57,8 @@ func packOf(t *testing.T, r Report) signalPack {
 	return p
 }
 
-// warpmap's own findings take the shape any other tool's will, so the report
-// reads one list and not one per tool.
-func TestOwnFindingsComeThroughTheSeam(t *testing.T) {
-	dir := auditProject(t)
-	p := packOf(t, Build(dir, sources(t, dir), metrics.Churn{}, nil))
-	if len(p.Findings) < 3 {
-		t.Fatalf("the fixture stopped producing findings: %+v", p.Findings)
-	}
-	for i, f := range p.Findings {
-		if f.SourceTool != signal.Warpmap || f.RuleID == "" || f.RuleID != f.Kind || f.Message != f.Detail {
-			t.Fatalf("finding %d is not in the shared shape: %+v", i, f)
-		}
-		if len(f.Locations) != len(f.Files) || len(f.Locations) == 0 {
-			t.Fatalf("finding %d has %d locations for %d files", i, len(f.Locations), len(f.Files))
-		}
-		for j, l := range f.Locations {
-			if l.File != f.Files[j] || l.Line != 0 {
-				t.Fatalf("finding %d location %d is %+v, its file %s", i, j, l, f.Files[j])
-			}
-		}
-	}
-}
-
+// an ingested finding keeps the shared shape in the pack: kind, detail and
+// files alongside rule_id, message and locations.
 func TestAnIngestedFindingJoinsTheReport(t *testing.T) {
 	dir := auditProject(t)
 	leak := tool{name: "gitleaks", fs: []signal.Finding{{
@@ -90,16 +69,18 @@ func TestAnIngestedFindingJoinsTheReport(t *testing.T) {
 		Locations: []signal.Location{{File: "src/hub.ts", Line: 2}},
 		Raw:       json.RawMessage(`{"RuleID":"generic-api-key"}`),
 	}}}
-	own := Build(dir, sources(t, dir), metrics.Churn{}, nil)
 	r := Build(dir, sources(t, dir), metrics.Churn{}, nil, leak)
 
-	if len(r.Findings) != len(own.Findings)+1 {
-		t.Fatalf("want warpmap's %d findings and the ingested one, got %d", len(own.Findings), len(r.Findings))
+	if len(r.Findings) != 1 {
+		t.Fatalf("want the ingested finding alone, got %+v", r.Findings)
 	}
 	p := packOf(t, r)
 	last := p.Findings[len(p.Findings)-1]
 	if last.SourceTool != "gitleaks" || last.RuleID != "generic-api-key" || last.ID != "" {
 		t.Fatalf("the ingested finding is not last, or carries a warpmap id: %+v", last)
+	}
+	if last.Kind != last.RuleID || last.Detail != last.Message || len(last.Files) != 1 || last.Files[0] != "src/hub.ts" {
+		t.Fatalf("the pack does not keep kind, detail and files beside the shared fields: %+v", last)
 	}
 	if len(last.Locations) != 1 || last.Locations[0].File != "src/hub.ts" || last.Locations[0].Line != 2 {
 		t.Fatalf("its location did not survive: %+v", last)

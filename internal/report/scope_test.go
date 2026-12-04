@@ -18,11 +18,19 @@ import (
 	"github.com/dfedoryshchev/warpmap/internal/metrics"
 )
 
-var idRe = regexp.MustCompile(`^wm-(god-module|cycle|dead-code)-[0-9a-f]{8}$`)
+var idRe = regexp.MustCompile(`^wm-(god-module|cycle|dead-code|untested|type-only-edges)-[0-9a-f]{8}$`)
+
+func items(r Report) []Finding {
+	var out []Finding
+	for _, m := range r.Maturity {
+		out = append(out, m.Items...)
+	}
+	return out
+}
 
 func ids(r Report) []string {
 	var out []string
-	for _, f := range r.Findings {
+	for _, f := range items(r) {
 		out = append(out, f.ID)
 	}
 	return out
@@ -30,7 +38,7 @@ func ids(r Report) []string {
 
 // an id is what a later run and a remediation ticket refer back to, so it has
 // to come out the same on another machine, in another checkout, and after the
-// project gains a file the finding does not involve.
+// project gains a file the item does not involve.
 func TestFindingIDsAreStableAcrossRunsAndMachines(t *testing.T) {
 	one := auditProject(t)
 	two := auditProject(t)
@@ -38,16 +46,17 @@ func TestFindingIDsAreStableAcrossRunsAndMachines(t *testing.T) {
 	b := Build(two, sources(t, two), metrics.Churn{}, nil)
 
 	got := ids(a)
-	if len(got) < 3 {
-		t.Fatalf("the fixture stopped producing findings: %+v", a.Findings)
+	if len(got) < 4 {
+		t.Fatalf("the fixture stopped producing items: %+v", a.Maturity)
 	}
 	seen := map[string]bool{}
 	for i, id := range got {
+		kind := items(a)[i].RuleID
 		if !idRe.MatchString(id) {
-			t.Fatalf("finding %d (%s) has id %q, want wm-<kind>-<8 hex>", i, a.Findings[i].RuleID, id)
+			t.Fatalf("item %d (%s) has id %q, want wm-<kind>-<8 hex>", i, kind, id)
 		}
-		if !strings.HasPrefix(id, "wm-"+a.Findings[i].RuleID+"-") {
-			t.Fatalf("finding %d is a %s and its id is %q", i, a.Findings[i].RuleID, id)
+		if !strings.HasPrefix(id, "wm-"+kind+"-") {
+			t.Fatalf("item %d is a %s and its id is %q", i, kind, id)
 		}
 		if seen[id] {
 			t.Fatalf("two findings share the id %s: %v", id, got)
@@ -72,19 +81,27 @@ func TestFindingIDsAreStableAcrossRunsAndMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pack struct {
-		Findings []struct {
-			ID string `json:"id"`
-		} `json:"findings"`
+		Maturity []struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		} `json:"maturity"`
 	}
 	if err := json.Unmarshal(raw, &pack); err != nil {
 		t.Fatal(err)
 	}
-	for i, id := range got {
+	var packed []string
+	for _, m := range pack.Maturity {
+		for _, it := range m.Items {
+			packed = append(packed, it.ID)
+		}
+	}
+	if !slices.Equal(packed, got) {
+		t.Fatalf("json ids %v, the report %v", packed, got)
+	}
+	for _, id := range got {
 		if !strings.Contains(md, "`"+id+"`") {
 			t.Fatalf("the markdown does not carry the id %s, in\n%s", id, md)
-		}
-		if pack.Findings[i].ID != id {
-			t.Fatalf("json finding %d has id %q, the report %q", i, pack.Findings[i].ID, id)
 		}
 	}
 }
@@ -268,11 +285,11 @@ func TestLimitationsCarryTheRunsOwnNumbers(t *testing.T) {
 }
 
 // coverage is one word a reader can filter on, with the checks that could not
-// run named by the same ids the findings use.
+// run named by the same ids the rows use.
 func TestCoverageSaysWhatTheRunCouldNotCheck(t *testing.T) {
 	dir := auditProject(t)
 	files := sources(t, dir)
-	all := []string{"coupling", "cycle", "dead-code", "god-module", "held-by-one", "hotspots"}
+	all := []string{"coupling", "cycle", "dead-code", "god-module", "held-by-one", "hotspots", "type-only-edges", "untested"}
 
 	cases := []struct {
 		name        string
