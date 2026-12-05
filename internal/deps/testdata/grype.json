@@ -1,0 +1,54 @@
+{
+  "matches": [
+    {
+      "vulnerability": {
+        "id": "GHSA-35jh-r3h4-6jhm",
+        "dataSource": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+        "namespace": "github:language:javascript",
+        "severity": "High",
+        "description": "Command Injection in lodash",
+        "fix": {"versions": ["4.17.21"], "state": "fixed"}
+      },
+      "relatedVulnerabilities": [{"id": "CVE-2021-23337"}],
+      "artifact": {
+        "name": "lodash", "version": "4.17.20", "type": "npm",
+        "locations": [{"path": "/package-lock.json"}],
+        "purl": "pkg:npm/lodash@4.17.20"
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-29mw-wpgm-hmr9",
+        "dataSource": "https://github.com/advisories/GHSA-29mw-wpgm-hmr9",
+        "namespace": "github:language:javascript",
+        "severity": "Medium",
+        "description": "Regular Expression Denial of Service (ReDoS) in lodash",
+        "fix": {"versions": ["4.17.21"], "state": "fixed"}
+      },
+      "relatedVulnerabilities": [{"id": "CVE-2020-28500"}],
+      "artifact": {
+        "name": "lodash", "version": "4.17.20", "type": "npm",
+        "locations": [{"path": "/package-lock.json"}],
+        "purl": "pkg:npm/lodash@4.17.20"
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-j8r2-6x86-q33q",
+        "dataSource": "https://github.com/advisories/GHSA-j8r2-6x86-q33q",
+        "namespace": "github:language:python",
+        "severity": "Medium",
+        "description": "Unintended leak of Proxy-Authorization header in requests",
+        "fix": {"versions": ["2.31.0"], "state": "fixed"}
+      },
+      "relatedVulnerabilities": [{"id": "CVE-2023-32681"}],
+      "artifact": {
+        "name": "requests", "version": "2.25.0", "type": "python",
+        "locations": [{"path": "/requirements.txt"}],
+        "purl": "pkg:pypi/requests@2.25.0"
+      }
+    }
+  ],
+  "source": {"type": "directory", "target": "."},
+  "descriptor": {"name": "grype", "version": "0.74.0"}
+}

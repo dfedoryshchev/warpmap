@@ -243,6 +243,43 @@ matched text there. a `--sarif` file that is not there is a usage error (exit 2)
 not SARIF 2.1.0 is named under the limitations as `sarif` and the rest of the report runs.
 `collect` does not take `--sarif`.
 
+the third is what dependency tools write, which is not SARIF-shaped: a bill of materials
+(CycloneDX or SPDX, JSON) listing the packages the project ships, and a vulnerability report
+(Grype or OSV-Scanner, JSON) listing the advisories against them. again warpmap runs none of them;
+hand each file to `report` with `--deps`, once per file, and it tells the format from the content:
+
+```
+$ syft dir:. -o cyclonedx-json=sbom.cdx.json
+$ grype dir:. -o json --file grype.json
+$ warpmap report . --deps sbom.cdx.json --deps grype.json -o audit.md
+```
+
+each advisory is a finding of the tool that reported it (`grype`, or `osv-scanner`): the rule id
+is the advisory id, the message names the package, its version and ecosystem and the advisory's
+summary, the places are the manifests or lockfiles it was found through, and `fixed in` follows
+when the report names a fixed version. Grype's severity word, or the CVSS score OSV-Scanner gives
+a group of aliases (else the advisory database's word), is read as high (critical, high, 7.0 and
+up), medium (medium, moderate, 4.0 to 6.9) or low (low, negligible, under 4.0); an advisory with
+no rating reads as medium. OSV-Scanner's groups are one advisory each, under the first of their
+ids. a lockfile outside the project is left off the finding; a path Grype writes from the root
+of the scanned directory (`/package-lock.json`) is read against the project. the components of a
+bill are every package it lists, nested ones included, leaving out file entries and the document's
+own subject (CycloneDX `metadata.component`, the package an SPDX document `DESCRIBES`).
+
+with `--deps`, the report gains a `## dependencies` section after the findings: the inventory,
+every component once (by purl) with a count per ecosystem and a line per bill, then the
+vulnerable packages, each with its advisories counted by severity, the fixed versions and the
+files, most high advisories first. the same vulnerability from two scanners, an advisory id from
+one and its CVE from the other, shares an alias and is counted once, at the higher rating. in the
+json it is `dependencies`: `sources` (each `file`, `format`, `tool`, `components`, `advisories`),
+`components` (each `name`, `version`, `ecosystem`, `purl`), the inventory in full, which is the
+list to keep, and `vulnerable` (each package with `high`, `medium`, `low`, `advisories` with their
+`id`, `aliases`, `severity` and `source_tools`, `fixed_in` and `files`). files are named by their
+base name only. a `--deps` file that is not there is a usage error (exit 2); one in none of the four
+formats, or in their XML or tag-value forms, is named under the limitations as `deps`. without
+`--deps` neither the section nor the key is there. dependency trees (`npm ls`, `pipdeptree`) are
+not read.
+
 each hotspot carries its `file`, `score`, `churn` and `complexity`, down the same top ten the
 markdown table prints. files are named relative to the project you pointed at, exactly as
 every other command names them, so the document and the json agree file for file and neither

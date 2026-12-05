@@ -1,0 +1,24 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {"type": "application", "author": "anchore", "name": "syft", "version": "1.0.0"}
+      ]
+    },
+    "component": {"type": "file", "name": "."}
+  },
+  "components": [
+    {"type": "library", "name": "lodash", "version": "4.17.20", "purl": "pkg:npm/lodash@4.17.20"},
+    {"type": "library", "group": "@babel", "name": "core", "version": "7.24.0", "purl": "pkg:npm/%40babel/core@7.24.0"},
+    {
+      "type": "library", "name": "requests", "version": "2.25.0", "purl": "pkg:pypi/requests@2.25.0",
+      "components": [
+        {"type": "library", "name": "urllib3", "version": "1.26.5", "purl": "pkg:pypi/urllib3@1.26.5"}
+      ]
+    },
+    {"type": "file", "name": "package-lock.json"}
+  ]
+}

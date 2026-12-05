@@ -712,6 +712,38 @@ func TestReportNamesASarifFileItCannotRead(t *testing.T) {
 	}
 }
 
+func TestReportReadsDependencyFiles(t *testing.T) {
+	dir := chainProject(t)
+	scan := filepath.Join(t.TempDir(), "grype.json")
+	body := `{"descriptor": {"name": "grype", "version": "0.74.0"}, "matches": [{
+		"vulnerability": {"id": "GHSA-35jh-r3h4-6jhm", "severity": "High", "description": "Command Injection in lodash", "fix": {"versions": ["4.17.21"], "state": "fixed"}},
+		"artifact": {"name": "lodash", "version": "4.17.20", "type": "npm", "purl": "pkg:npm/lodash@4.17.20", "locations": [{"path": "/package-lock.json"}]}}]}`
+	if err := os.WriteFile(scan, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	md, _, code := reportBoth(t, dir, "--deps", scan)
+	if code != 0 {
+		t.Fatalf("report --deps exited %d", code)
+	}
+	for _, want := range []string{
+		"- **[high] grype GHSA-35jh-r3h4-6jhm** - lodash 4.17.20 (npm): Command Injection in lodash - `package-lock.json`\n  - fixed in 4.17.21\n",
+		"- `lodash` 4.17.20 (npm) - high 1 - GHSA-35jh-r3h4-6jhm - fixed in 4.17.21 - `package-lock.json`\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("report --deps does not carry\n%s\nin\n%s", want, md)
+		}
+	}
+	if plain, _, _ := reportBoth(t, dir); strings.Contains(plain, "## dependencies") {
+		t.Fatalf("report without --deps carries the section:\n%s", plain)
+	}
+
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	_, stderr, code := reportBoth(t, dir, "--deps", missing)
+	if code != 2 || !strings.Contains(stderr, missing) {
+		t.Fatalf("a --deps file that is not there: exit %d, stderr %q; want 2 naming it", code, stderr)
+	}
+}
+
 func TestTraceAndRiskRefuseAFileThatIsNotInTheGraph(t *testing.T) {
 	dir := chainProject(t)
 	run := map[string]func() int{

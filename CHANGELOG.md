@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `report --deps <file>`, repeatable, reads what dependency tools wrote, telling the format from
+  the content: CycloneDX and SPDX bills of materials (JSON) for the inventory, Grype and
+  OSV-Scanner reports (JSON) for the advisories. Each advisory is a finding of its tool through the
+  findings seam, with the advisory id as its rule id, the package in its message, the lockfile as
+  its place and the fixed version as its recommendation. A new `dependencies` section lists the
+  inventory, every component once with a count per ecosystem, and the vulnerable packages with
+  their advisories counted by severity, one vulnerability two scanners report under different ids
+  counted once; the json carries it as `dependencies`, the full component list included. A file in
+  none of the four formats is named under the limitations; a missing file is a usage error
+  (exit 2). Without `--deps` the report is unchanged
 - `report --sarif <file>`, repeatable, reads SARIF 2.1.0 logs through the findings seam: each run
   is a source named by its tool, each result a finding with its rule id, message, a severity from
   its level (or its rule's default) and its locations made project-relative; `pass` and

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dfedoryshchev/warpmap/internal/deps"
 	"github.com/dfedoryshchev/warpmap/internal/graph"
 	"github.com/dfedoryshchev/warpmap/internal/metrics"
 	"github.com/dfedoryshchev/warpmap/internal/signal"
@@ -35,6 +36,9 @@ type Report struct {
 	// InHotspots are the scanner findings that point into a top hotspot, nil
 	// when no scanner output was given.
 	InHotspots []InHotspot
+	// Deps are the bills of materials and vulnerability reports read, nil
+	// when none was given.
+	Deps *deps.Set
 
 	// Commit is HEAD of the repo at Dir, "" when Dir is not in one; Dirty is
 	// whether the tree under Dir had moved past it.
@@ -200,6 +204,7 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	r.writeDeps(&b)
 	r.writeMaturity(&b)
 
 	b.WriteString("## hotspots\n\n")
@@ -249,6 +254,7 @@ type pack struct {
 	HeldByOne     []held        `json:"held_by_one"`
 	InHotspots    *[]inHotspot  `json:"findings_in_hotspots,omitempty"`
 	Findings      []packFinding `json:"findings"`
+	Dependencies  *dependencies `json:"dependencies,omitempty"`
 	Maturity      []measured    `json:"maturity"`
 	Hotspots      []ranked      `json:"hotspots"`
 }
@@ -318,6 +324,7 @@ func (r Report) JSON() ([]byte, error) {
 		Coupling:      CoupledPairs(topCoupled(r.Coupling)),
 		HeldByOne:     []held{},
 		Findings:      []packFinding{},
+		Dependencies:  r.depsJSON(),
 		Maturity:      r.maturityJSON(),
 		Hotspots:      []ranked{},
 	}

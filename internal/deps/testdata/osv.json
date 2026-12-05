@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "source": {"path": "package-lock.json", "type": "lockfile"},
+      "packages": [
+        {
+          "package": {"name": "lodash", "version": "4.17.20", "ecosystem": "npm"},
+          "vulnerabilities": [
+            {
+              "id": "GHSA-35jh-r3h4-6jhm",
+              "summary": "Command Injection in lodash",
+              "aliases": ["CVE-2021-23337"],
+              "affected": [
+                {
+                  "package": {"ecosystem": "npm", "name": "lodash"},
+                  "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]
+                }
+              ],
+              "database_specific": {"severity": "HIGH"}
+            }
+          ],
+          "groups": [
+            {"ids": ["GHSA-35jh-r3h4-6jhm"], "aliases": ["CVE-2021-23337", "GHSA-35jh-r3h4-6jhm"], "max_severity": "7.2"}
+          ]
+        }
+      ]
+    },
+    {
+      "source": {"path": "/elsewhere/requirements.txt", "type": "lockfile"},
+      "packages": [
+        {
+          "package": {"name": "requests", "version": "2.25.0", "ecosystem": "PyPI"},
+          "vulnerabilities": [
+            {
+              "id": "GHSA-j8r2-6x86-q33q",
+              "summary": "Unintended leak of Proxy-Authorization header in requests",
+              "aliases": ["CVE-2023-32681"],
+              "affected": [
+                {
+                  "package": {"ecosystem": "PyPI", "name": "requests"},
+                  "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "2.3.0"}, {"fixed": "2.31.0"}]}]
+                }
+              ],
+              "database_specific": {"severity": "MODERATE"}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

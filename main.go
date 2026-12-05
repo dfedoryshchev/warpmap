@@ -19,6 +19,7 @@ import (
 	"github.com/dfedoryshchev/warpmap/internal/coverage"
 	"github.com/dfedoryshchev/warpmap/internal/covreport"
 	"github.com/dfedoryshchev/warpmap/internal/dashboard"
+	"github.com/dfedoryshchev/warpmap/internal/deps"
 	"github.com/dfedoryshchev/warpmap/internal/explain"
 	"github.com/dfedoryshchev/warpmap/internal/gitcmd"
 	"github.com/dfedoryshchev/warpmap/internal/graph"
@@ -51,7 +52,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  ownership <dir>        knowledge risk (bus factor) on hotspots (--json)")
 	fmt.Fprintln(w, "  coupling <dir>         files that change together with no import between them (--json)")
 	fmt.Fprintln(w, "  testgap <dir>          untested files ranked by blast radius (--json)")
-	fmt.Fprintln(w, "  report <dir>           full audit, markdown or --json (-o file; --sarif file, repeatable)")
+	fmt.Fprintln(w, "  report <dir>           full audit, markdown or --json (-o file; --sarif, --deps file, repeatable)")
 	fmt.Fprintln(w, "  dashboard <dir>        hotspot treemap as one html page (-o file)")
 	fmt.Fprintln(w, "  collect <dir> -o <f>   the evidence in one folder you read before sending")
 	fmt.Fprintln(w, "  baseline <dir>         save a snapshot for later comparison")
@@ -1090,19 +1091,26 @@ func reportCmd(args []string) int {
 	asJSON := fset.Bool("json", false, "render the audit as json for the evidence pack")
 	var scans pathList
 	fset.Var(&scans, "sarif", "read findings from a SARIF file a scanner wrote; repeat for more")
+	var depFiles pathList
+	fset.Var(&depFiles, "deps", "read an SBOM or a vulnerability report (CycloneDX, SPDX, Grype or OSV-Scanner JSON); repeat for more")
 	months := monthsFlag(fset)
 	dir := arg(parseArgs(fset, args), 0)
 	if dir == "" {
 		fmt.Fprintln(os.Stderr, "usage: warpmap report <dir>")
 		return 2
 	}
-	for _, p := range scans {
-		if _, err := os.Stat(p); err != nil {
-			fmt.Fprintf(os.Stderr, "--sarif %s: %v\n", p, err)
-			return 2
+	for _, given := range []struct {
+		flag  string
+		paths pathList
+	}{{"sarif", scans}, {"deps", depFiles}} {
+		for _, p := range given.paths {
+			if _, err := os.Stat(p); err != nil {
+				fmt.Fprintf(os.Stderr, "--%s %s: %v\n", given.flag, p, err)
+				return 2
+			}
 		}
 	}
-	r := buildReport(dir, months.since(), scans...)
+	r := buildReport(dir, months.since(), depFiles, scans...)
 	doc := r.Markdown()
 	if *asJSON {
 		pack, err := r.JSON()
@@ -1135,12 +1143,18 @@ func (p *pathList) Set(s string) error {
 
 // buildReport is the audit `report` and `collect` both write, with the run
 // facts only the command knows put into its scope. The findings in each SARIF
-// log follow the coverage report's, and are joined with the hotspots.
-func buildReport(dir string, since metrics.Since, scans ...string) report.Report {
+// log follow the coverage report's, and are joined with the hotspots; the
+// advisories in the dependency files follow those.
+func buildReport(dir string, since metrics.Since, depFiles []string, scans ...string) report.Report {
 	files := sourceFiles(dir)
 	commits, window := metrics.ProjectCommits(dir, files, since)
 	scanners := sarif.Load(scans)
-	r := report.Build(dir, files, metrics.ChurnOf(commits), commits, append([]signal.Adapter{covreport.Adapter{}}, scanners...)...)
+	set := deps.Load(dir, depFiles)
+	adapters := append([]signal.Adapter{covreport.Adapter{}}, scanners...)
+	r := report.Build(dir, files, metrics.ChurnOf(commits), commits, append(adapters, set.Adapters()...)...)
+	if len(depFiles) > 0 {
+		r.Deps = &set
+	}
 	if len(scans) > 0 {
 		tools := make([]string, len(scanners))
 		for i, s := range scanners {
