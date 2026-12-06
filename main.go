@@ -52,6 +52,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  ownership <dir>        knowledge risk (bus factor) on hotspots (--json)")
 	fmt.Fprintln(w, "  coupling <dir>         files that change together with no import between them (--json)")
 	fmt.Fprintln(w, "  testgap <dir>          untested files ranked by blast radius (--json)")
+	fmt.Fprintln(w, "  coverage <dir>         lines and functions that ran under the suite, from its report (--from file; --json)")
 	fmt.Fprintln(w, "  report <dir>           full audit, markdown or --json (-o file; --sarif, --deps file, repeatable)")
 	fmt.Fprintln(w, "  dashboard <dir>        hotspot treemap as one html page (-o file)")
 	fmt.Fprintln(w, "  collect <dir> -o <f>   the evidence in one folder you read before sending")
@@ -1150,7 +1151,7 @@ func buildReport(dir string, since metrics.Since, depFiles []string, scans ...st
 	commits, window := metrics.ProjectCommits(dir, files, since)
 	scanners := sarif.Load(scans)
 	set := deps.Load(dir, depFiles)
-	adapters := append([]signal.Adapter{covreport.Adapter{}}, scanners...)
+	adapters := append([]signal.Adapter{&covreport.Adapter{}}, scanners...)
 	r := report.Build(dir, files, metrics.ChurnOf(commits), commits, append(adapters, set.Adapters()...)...)
 	if len(depFiles) > 0 {
 		r.Deps = &set
@@ -1256,6 +1257,8 @@ func main() {
 		os.Exit(diffCmd(os.Args[2:]))
 	case "testgap":
 		os.Exit(testgapCmd(os.Args[2:]))
+	case "coverage":
+		os.Exit(coverageCmd(os.Args[2:]))
 	case "ownership":
 		os.Exit(ownershipCmd(os.Args[2:]))
 	case "coupling":

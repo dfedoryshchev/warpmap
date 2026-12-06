@@ -612,7 +612,7 @@ func TestTestgapSaysTheImportEdgeIsStructuralWithoutAReport(t *testing.T) {
 		_, code := captureStdout(t, func() int { return testgapCmd([]string{dir}) })
 		return code
 	})
-	if want := "tested: a test imports the file (structural; no coverage report at coverage/lcov.info or lcov.info)\n"; stderr != want {
+	if want := "tested: a test imports the file (structural; no coverage report at coverage/lcov.info, lcov.info, coverage/coverage-final.json, coverage.xml or cobertura.xml)\n"; stderr != want {
 		t.Fatalf("testgap stderr %q, want %q", stderr, want)
 	}
 }

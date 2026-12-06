@@ -1,0 +1,56 @@
+<?xml version="1.0" ?>
+<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">
+<coverage lines-valid="5" lines-covered="3" line-rate="0.6" branches-valid="0" branches-covered="0" branch-rate="1" timestamp="1796400000000" complexity="0" version="0.1">
+  <sources>
+    <source>/build/tiny</source>
+  </sources>
+  <packages>
+    <package name="src" line-rate="0.6" branch-rate="1">
+      <classes>
+        <class name="a.ts" filename="src/a.ts" line-rate="0.6666" branch-rate="1">
+          <methods>
+            <method name="add" hits="1" signature="()V">
+              <lines>
+                <line number="1" hits="1"/>
+              </lines>
+            </method>
+            <method name="sub" hits="0" signature="()V">
+              <lines>
+                <line number="4" hits="0"/>
+              </lines>
+            </method>
+            <method name="twice" hits="1" signature="()V">
+              <lines>
+                <line number="7" hits="1"/>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="2" hits="1" branch="false"/>
+            <line number="5" hits="0" branch="false"/>
+            <line number="7" hits="1" branch="false"/>
+          </lines>
+        </class>
+        <class name="b.ts" filename="src/b.ts" line-rate="0.5" branch-rate="1">
+          <methods>
+            <method name="unused" hits="0" signature="()V">
+              <lines>
+                <line number="2" hits="0"/>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="1" hits="1" branch="false"/>
+            <line number="3" hits="0" branch="false"/>
+          </lines>
+        </class>
+        <class name="types.ts" filename="src/types.ts" line-rate="1" branch-rate="1">
+          <methods>
+          </methods>
+          <lines>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>

@@ -123,16 +123,51 @@ compiler)`, and `risk` gives it the same tag instead of `tested`.
 
 on its own, "tested" means a test imports the file. that is structural: a file the suite reaches
 through a barrel reads untested, and a file a test imports but never calls reads tested. when
-your own test run has written an lcov report at `coverage/lcov.info` (or `lcov.info` at the
-project root), `testgap` and `risk` read it instead: a file is tested when the report says at
-least one of its lines or functions ran. warpmap reads the report, it never runs your suite.
-paths in the report can be absolute or relative to the project, with or without a leading `./`.
+your own test run has written a coverage report, `testgap` and `risk` read it instead: a file is
+tested when the report says at least one of its lines or functions ran. warpmap looks for one at
+`coverage/lcov.info`, `lcov.info`, `coverage/coverage-final.json`, `coverage.xml` and
+`cobertura.xml`, in that order, and tells the format from the content: lcov, istanbul's json
+coverage map (what nyc, jest, vitest and c8 write as `json`) or Cobertura XML (what coverage.py,
+pytest-cov and istanbul's `cobertura` reporter write). warpmap reads the report, it never runs your
+suite. paths in the report can be absolute or relative to the project, with or without a leading
+`./`; a Cobertura file name is read against the first `<source>` directory that holds it, and
+against the project when none does, so a report written on a CI runner still lines up.
 the first stderr line says which one was used,
 `tested: a line ran under the suite, read from coverage/lcov.info` or
 `tested: a test imports the file (structural; ...)` with the reason, which includes a report
 that cannot be read and one whose paths name none of the analysed files (written on another
 machine, say); in both cases the import edge is used. a file the report leaves out counts as not
 run. `testgap --json` names the source as `tested_by`, the report's path or `imports`.
+
+`warpmap coverage .` prints what that report holds: lines and functions that ran of those it
+instruments, then per file the covered share and the lines that never ran, collapsed to ranges,
+the files with the most such lines first:
+
+```
+$ warpmap coverage .
+lines: 3 of 12 ran (25.0%)
+functions: 1 of 2 ran (50.0%)
+3 files in the report, the most lines that never ran first:
+  covered=20.0%  uncovered=8    src/a.ts  never ran: 12-18, 40
+  covered=50.0%  uncovered=1    src/b.ts  never ran: 2
+  src/types.ts  (types only, checked by the compiler)
+1 file in the report is outside the analysed files, not in the totals: ../elsewhere/x.ts
+1 analysed source file is not in the report, not in the totals: src/c.ts
+```
+
+a share is floored to a tenth of a percent, so `100.0%` means every line ran. a TypeScript file
+with no line or function to run reads `types only` rather than 0%; another file with none reads
+`no lines to run`. a file the report names that is not among the analysed files (outside the
+project, or in a language the graph does not read) gets its own line, and so do the analysed
+source files the report leaves out, tests left out of that count; neither is in the totals.
+`--from <file>` reads that report instead of looking for one, `-n` caps the file rows (default 15,
+0 for all), and `--json` prints `from`, `format`, `lines` and `functions` (each a `hit` and a
+`found`), `files` (every one, each with its `file`, `lines`, `functions`, `uncovered` as ranges and
+`"types_only": true` where it applies), `outside` and `unreported`. stderr names the report read,
+and warns when the report file was last written before the latest commit to a file it covers (by
+the file's modification time; a copied report carries the copy's). exit codes: 0 with a report, 1
+when there is none (stderr names the paths tried), when it cannot be read, or when it names none of
+the analysed files; 2 when `--from` names a file that is not there.
 
 that is the whole audit loop: what is risky, what depends on it, what is untested.
 `warpmap report . -o audit.md` writes the same findings to one markdown file you can hand
@@ -196,7 +231,7 @@ god modules are files whose imports in plus imports out reach 20, re-export barr
 cycle is every file that reaches the others through imports, reported once however many loops run
 through it, type-only imports left out; when it is a single loop its files are in the order they
 import each other, otherwise in path order. dead code is the files nothing imports, entry points,
-tool configs and test files left out. untested reads the lcov report `testgap` reads when there is
+tool configs and test files left out. untested reads the coverage report `testgap` reads when there is
 one (a file none of whose lines ran) and the import edge otherwise, and says which. the type-only
 edges are the imports that name only types, listed by the files that hold them. in the json it is
 `maturity`, one entry per row with `kind`, `count`, `of` (the shares only), `measured` and `items`,
@@ -218,9 +253,9 @@ and its places as `file:line`. a tool whose output is there but cannot be read i
 limitations (`unread_sources` in the json) and makes the coverage `partial`; the rest of the report
 still runs.
 
-the first such source is lcov: when the project holds a report where `testgap` looks for one, the
-report adds one `lcov` `never-ran` finding naming the files with lines to run of which none ran
-under the suite.
+the first such source is the coverage report: when the project holds one where `testgap` looks for
+one, the report adds one `never-ran` finding naming the files with lines to run of which none ran
+under the suite, its tool named for the report's format (`lcov`, `istanbul` or `cobertura`).
 
 the second is SARIF 2.1.0, which most scanners and linters can write (gitleaks, semgrep, ruff,
 ESLint through a formatter, Trivy and more). warpmap runs none of them: run the tool yourself and
@@ -441,7 +476,10 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
 - `testgap <dir>` - untested files, ranked by how much depends on them, ties broken on direct
   shipped importers. `--json` prints `{"tested_by": ..., "untested": <count>, "types_only": <count>, "files": [...]}`,
   each row the `file`, its `blast` and `direct`, and `"types_only": true` on a file tests import
-  only for its types. with an lcov report present, tested means its lines ran (see above)
+  only for its types. with a coverage report present, tested means its lines ran (see above)
+- `coverage <dir>` - what the project's coverage report says ran: lines and functions in total,
+  then per file the covered share and the lines that never ran as ranges (`--from`, `-n`,
+  `--json`; see above)
 
 **work with agents**
 - `brief <dir> <file>` - a context pack to hand an agent before it touches a file

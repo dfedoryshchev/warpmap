@@ -142,8 +142,72 @@ func TestTestedFallsBackToTheImportEdgeWithoutAReport(t *testing.T) {
 	if ran != nil || from != "" {
 		t.Fatalf("no report, and ran is %v from %q", ran, from)
 	}
-	if want := "tested: a test imports the file (structural; no coverage report at coverage/lcov.info or lcov.info)"; note != want {
+	if want := "tested: a test imports the file (structural; no coverage report at coverage/lcov.info, lcov.info, coverage/coverage-final.json, coverage.xml or cobertura.xml)"; note != want {
 		t.Fatalf("note %q, want %q", note, want)
+	}
+}
+
+func TestTestedReadsAnIstanbulCoverageMap(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.ToSlash(filepath.Join(dir, "src", "a.ts"))
+	c := filepath.ToSlash(filepath.Join(dir, "src", "c.ts"))
+	writeReport(t, dir, "coverage/coverage-final.json", `{
+  "`+a+`": {"path": "`+a+`",
+    "statementMap": {"0": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 20}}},
+    "fnMap": {}, "branchMap": {}, "s": {"0": 2}, "f": {}, "b": {}},
+  "`+c+`": {"path": "`+c+`",
+    "statementMap": {"0": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 20}}},
+    "fnMap": {}, "branchMap": {}, "s": {"0": 0}, "f": {}, "b": {}}
+}`)
+	files := walked(dir, "src/a.ts", "src/c.ts")
+	ran, from, _ := Tested(dir, files)
+	if want := map[string]bool{files[0]: true}; !reflect.DeepEqual(ran, want) || from != "coverage/coverage-final.json" {
+		t.Fatalf("ran %v from %q, want %v from coverage/coverage-final.json", ran, from, want)
+	}
+}
+
+func TestTestedReadsCoberturaXML(t *testing.T) {
+	for _, name := range []string{"coverage.xml", "cobertura.xml"} {
+		dir := t.TempDir()
+		writeReport(t, dir, "src/a.py", "a = 1\n")
+		writeReport(t, dir, name, `<?xml version="1.0" ?>
+<coverage version="7.6.1" timestamp="1796400000000" lines-valid="2" lines-covered="1" line-rate="0.5">
+	<sources>
+		<source>`+filepath.ToSlash(dir)+`</source>
+	</sources>
+	<packages>
+		<package name="src" line-rate="0.5">
+			<classes>
+				<class name="a.py" filename="src/a.py" line-rate="1">
+					<methods/>
+					<lines><line number="1" hits="1"/></lines>
+				</class>
+				<class name="c.py" filename="src/c.py" line-rate="0">
+					<methods/>
+					<lines><line number="1" hits="0"/></lines>
+				</class>
+			</classes>
+		</package>
+	</packages>
+</coverage>
+`)
+		files := walked(dir, "src/a.py", "src/c.py")
+		ran, from, _ := Tested(dir, files)
+		if want := map[string]bool{files[0]: true}; !reflect.DeepEqual(ran, want) || from != name {
+			t.Fatalf("ran %v from %q, want %v from %s", ran, from, want, name)
+		}
+	}
+}
+
+// a report written on a CI runner names that runner's checkout as its source;
+// its file names are still the project's own.
+func TestTestedReadsCoberturaWrittenInAnotherCheckout(t *testing.T) {
+	dir := t.TempDir()
+	writeReport(t, dir, "coverage.xml", `<coverage><sources><source>/ci/checkout/app</source></sources>
+<packages><package><classes><class filename="src/a.py"><lines><line number="1" hits="3"/></lines></class></classes></package></packages></coverage>`)
+	files := walked(dir, "src/a.py")
+	if ran, _, _ := Tested(dir, files); !ran[files[0]] {
+		t.Fatalf("ran %v, want src/a.py read from another checkout's report", ran)
 	}
 }
 
@@ -182,13 +246,192 @@ func TestTestedFallsBackOnAReportItCannotRead(t *testing.T) {
 	}
 }
 
+// tinyProject writes the three-file project the testdata/tiny reports were
+// taken from, with the reports' root rewritten to where it now lives.
+func tinyProject(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"src/a.ts":     "export function add(x: number, y: number) {\n  return x + y;\n}\nexport function sub(x: number, y: number) {\n  return x - y;\n}\nexport const twice = (x: number) => add(x, x);\n",
+		"src/b.ts":     "export const b = 1;\nexport function unused() {\n  return b;\n}\n",
+		"src/types.ts": "export type T = number;\n",
+	} {
+		writeReport(t, dir, name, src)
+	}
+	for _, name := range []string{"lcov.info", "coverage-final.json", "cobertura.xml"} {
+		b, err := os.ReadFile(filepath.Join("testdata", "tiny", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeReport(t, dir, "reports/"+name, strings.ReplaceAll(string(b), "/build/tiny", filepath.ToSlash(dir)))
+	}
+	return dir
+}
+
+type tally struct {
+	file string
+	Counts
+	uncovered string
+}
+
+func tallies(t *testing.T, dir, name string) (Counts, []tally) {
+	t.Helper()
+	r, err := Open(filepath.Join(dir, "reports", name), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, outside := r.Join(dir, walked(dir, "src/a.ts", "src/b.ts", "src/types.ts"))
+	if len(outside) != 0 {
+		t.Fatalf("%s: outside %v", name, outside)
+	}
+	var total Counts
+	var out []tally
+	for _, f := range walked(dir, "src/a.ts", "src/b.ts", "src/types.ts") {
+		c := in[f].Counts()
+		total = total.Add(c)
+		out = append(out, tally{filepath.Base(f), c, strings.Join(Ranges(in[f].Uncovered()), ", ")})
+	}
+	return total, out
+}
+
+func TestOneRunReadsTheSameInAllThreeFormats(t *testing.T) {
+	dir := tinyProject(t)
+	wantTotal := Counts{LinesHit: 3, Lines: 5, FunctionsHit: 2, Functions: 4}
+	wantFiles := []tally{
+		{"a.ts", Counts{2, 3, 2, 3}, "5"},
+		{"b.ts", Counts{1, 2, 0, 1}, "3"},
+		{"types.ts", Counts{}, ""},
+	}
+	formats := map[string]string{"lcov.info": "lcov", "coverage-final.json": "istanbul", "cobertura.xml": "cobertura"}
+	for name, format := range formats {
+		if r, _ := Open(filepath.Join(dir, "reports", name), name); r.Format != format {
+			t.Fatalf("%s read as %q, want %q", name, r.Format, format)
+		}
+		total, files := tallies(t, dir, name)
+		if total != wantTotal || !reflect.DeepEqual(files, wantFiles) {
+			t.Fatalf("%s: total %+v files %+v\nwant %+v %+v", name, total, files, wantTotal, wantFiles)
+		}
+	}
+}
+
+func TestAnAbsolutePathReportAndARelativeOneAgree(t *testing.T) {
+	dir := t.TempDir()
+	files := walked(dir, "src/a.ts", "src/b.ts")
+	abs := "SF:" + files[0] + "\nDA:1,1\nDA:2,0\nDA:3,0\nend_of_record\nSF:" + files[1] + "\nDA:1,0\nend_of_record\n"
+	relative := "SF:./src/a.ts\nDA:1,1\nDA:2,0\nDA:3,0\nend_of_record\nSF:src/b.ts\nDA:1,0\nend_of_record\n"
+	var got []map[string]File
+	for i, body := range []string{abs, relative} {
+		name := []string{"abs.info", "rel.info"}[i]
+		writeReport(t, dir, name, body)
+		r, err := Open(filepath.Join(dir, name), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, outside := r.Join(dir, files)
+		if len(in) != 2 || len(outside) != 0 {
+			t.Fatalf("%s joined %d files, outside %v", name, len(in), outside)
+		}
+		got = append(got, in)
+	}
+	for _, f := range files {
+		a, b := got[0][f], got[1][f]
+		if a.Counts() != b.Counts() || !reflect.DeepEqual(a.Uncovered(), b.Uncovered()) {
+			t.Fatalf("%s: absolute %+v, relative %+v", f, a, b)
+		}
+	}
+	if r := Ranges(got[0][files[0]].Uncovered()); !reflect.DeepEqual(r, []string{"2-3"}) {
+		t.Fatalf("uncovered %v, want [2-3]", r)
+	}
+}
+
+// one walked file spelled two ways in a report is one file, its hits added.
+func TestJoinMergesTwoSpellingsOfOneFileAndKeepsTheRestApart(t *testing.T) {
+	dir := t.TempDir()
+	files := walked(dir, "src/a.ts")
+	writeReport(t, dir, "r.info", "SF:"+files[0]+"\nDA:1,1\nDA:2,0\nend_of_record\n"+
+		"SF:./src/a.ts\nDA:2,3\nend_of_record\n"+
+		"SF:../other/x.ts\nDA:1,1\nend_of_record\n"+
+		"SF:src/App.vue\nDA:1,0\nend_of_record\n")
+	r, err := Open(filepath.Join(dir, "r.info"), "r.info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, outside := r.Join(dir, files)
+	if c := in[files[0]].Counts(); c != (Counts{LinesHit: 2, Lines: 2}) {
+		t.Fatalf("src/a.ts counts %+v", c)
+	}
+	if want := []string{"../other/x.ts", "src/App.vue"}; !reflect.DeepEqual(outside, want) {
+		t.Fatalf("outside %v, want %v", outside, want)
+	}
+}
+
+func TestRangesCollapseConsecutiveLines(t *testing.T) {
+	if got := Ranges([]int{12, 13, 14, 15, 16, 17, 18, 40, 42, 43}); !reflect.DeepEqual(got, []string{"12-18", "40", "42-43"}) {
+		t.Fatalf("got %v", got)
+	}
+	if got := Ranges(nil); got == nil || len(got) != 0 {
+		t.Fatalf("no lines gave %#v, want an empty list", got)
+	}
+}
+
+// istanbul counts statements; two on one line, one run and one not, leave the
+// line run, as its own lcov reporter writes it.
+func TestIstanbulLineHitsAreTheBusiestStatementOnTheLine(t *testing.T) {
+	files, err := ParseIstanbul(strings.NewReader(`{"a.ts": {"path": "a.ts",
+		"statementMap": {"0": {"start": {"line": 3}}, "1": {"start": {"line": 3}}, "2": {"start": {"line": 4}}},
+		"s": {"0": 0, "1": 5, "2": 0}, "fnMap": {"0": {"name": "f", "decl": {"start": {"line": 2}}, "loc": {"start": {"line": 2}}}}, "f": {"0": 1}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[int]int{3: 5, 4: 0}; len(files) != 1 || !reflect.DeepEqual(files[0].Lines, want) {
+		t.Fatalf("got %+v, want lines %v", files, want)
+	}
+	if want := []Function{{"f", 2, 1}}; !reflect.DeepEqual(files[0].Functions, want) {
+		t.Fatalf("functions %+v, want %+v", files[0].Functions, want)
+	}
+}
+
+func TestIstanbulNamesAJSONThatIsNotACoverageMap(t *testing.T) {
+	_, err := ParseIstanbul(strings.NewReader(`{"total": {"lines": {"total": 5, "covered": 3, "pct": 60}}}`))
+	if err == nil || !strings.Contains(err.Error(), "total: no statementMap") {
+		t.Fatalf("a coverage summary gave %v", err)
+	}
+}
+
+// coverage.py writes no methods, and a method without a hits attribute is
+// counted from its first line.
+func TestCoberturaReadsMethodsWithAndWithoutHits(t *testing.T) {
+	files, err := ParseCobertura(strings.NewReader(`<coverage><packages><package><classes>
+<class filename="a.ts"><methods>
+<method name="f" hits="2"><lines><line number="1" hits="2"/></lines></method>
+<method name="g"><lines><line number="5" hits="0"/><line number="6" hits="0"/></lines></method>
+</methods><lines><line number="2" hits="2"/><line number="6" hits="0"/></lines></class>
+</classes></package></packages></coverage>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Function{{"f", 1, 2}, {"g", 5, 0}}; len(files) != 1 || !reflect.DeepEqual(files[0].Functions, want) {
+		t.Fatalf("got %+v, want functions %+v", files, want)
+	}
+	if _, err := ParseCobertura(strings.NewReader(`<report><x/></report>`)); err == nil || !strings.Contains(err.Error(), "<report>") {
+		t.Fatalf("a document that is not cobertura gave %v", err)
+	}
+}
+
 func TestAdapterIsQuietWhenThereIsNoReport(t *testing.T) {
-	fs, err := Adapter{}.Findings(t.TempDir())
+	fs, err := (&Adapter{}).Findings(t.TempDir())
 	if fs != nil || err != nil {
 		t.Fatalf("no report gave %+v, %v", fs, err)
 	}
-	if (Adapter{}).Tool() != "lcov" {
-		t.Fatalf("tool %q", Adapter{}.Tool())
+}
+
+func TestAdapterIsNamedForTheFormatItRead(t *testing.T) {
+	dir := t.TempDir()
+	writeReport(t, dir, "cobertura.xml", `<coverage><packages><package><classes><class filename="src/z.py"><lines><line number="1" hits="0"/></lines></class></classes></package></packages></coverage>`)
+	a := &Adapter{}
+	fs, err := a.Findings(dir)
+	if err != nil || len(fs) != 1 || a.Tool() != "cobertura" {
+		t.Fatalf("findings %+v, %v, tool %q", fs, err, a.Tool())
 	}
 }
 
@@ -199,7 +442,7 @@ func TestAdapterNamesTheFilesNoLineOfWhichRan(t *testing.T) {
 			"SF:src/a.ts\nDA:1,1\nend_of_record\n"+
 			"SF:./src/m.ts\nFN:1,m\nFNDA:0,m\nDA:1,0\nDA:2,0\nend_of_record\n"+
 			"SF:src/types.ts\nend_of_record\n")
-	fs, err := Adapter{}.Findings(dir)
+	fs, err := (&Adapter{}).Findings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +468,7 @@ func TestAdapterNamesTheFilesNoLineOfWhichRan(t *testing.T) {
 func TestAdapterHasNothingToSayWhenEveryFileRan(t *testing.T) {
 	dir := t.TempDir()
 	writeReport(t, dir, "coverage/lcov.info", "SF:src/a.ts\nDA:1,1\nend_of_record\n")
-	if fs, err := (Adapter{}).Findings(dir); fs != nil || err != nil {
+	if fs, err := (&Adapter{}).Findings(dir); fs != nil || err != nil {
 		t.Fatalf("got %+v, %v", fs, err)
 	}
 }
@@ -233,7 +476,7 @@ func TestAdapterHasNothingToSayWhenEveryFileRan(t *testing.T) {
 func TestAdapterNamesTheReportItCannotRead(t *testing.T) {
 	dir := t.TempDir()
 	writeReport(t, dir, "coverage/lcov.info", "TN:x\nDA:1,1\n")
-	_, err := Adapter{}.Findings(dir)
+	_, err := (&Adapter{}).Findings(dir)
 	if err == nil || err.Error() != "coverage/lcov.info: line 2: DA with no SF record" {
 		t.Fatalf("error %v", err)
 	}

@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `coverage <dir>` prints what the project's coverage report says ran: lines and functions hit of
+  those instrumented, then per file the covered share and the lines that never ran collapsed to
+  ranges (`12-18, 40`), the most such lines first; `--from <file>` names the report, `-n` caps the
+  rows and `--json` prints every file. A file the report names outside the analysed files, and an
+  analysed source file it leaves out, each get their own line and stay out of the totals; a
+  TypeScript file with nothing to run reads `types only`. stderr warns when the report was written
+  before the latest commit to a file it covers. No report is exit 1 with the paths tried
+- Coverage reports in two more formats, told apart by their content: istanbul's json coverage map
+  (`coverage/coverage-final.json`) and Cobertura XML (`coverage.xml`, `cobertura.xml`), looked for
+  after `coverage/lcov.info` and `lcov.info`. `testgap`, `risk`, the MCP tools and the report's
+  untested row read any of the three, and the report's `never-ran` finding is named for the format
+  it came from. A Cobertura file name is read against the first `<source>` that holds it, else
+  against the project
 - `report --deps <file>`, repeatable, reads what dependency tools wrote, telling the format from
   the content: CycloneDX and SPDX bills of materials (JSON) for the inventory, Grype and
   OSV-Scanner reports (JSON) for the advisories. Each advisory is a finding of its tool through the
