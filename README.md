@@ -84,7 +84,11 @@ it adds a warning: on a window that thin, churn 2 against churn 3 is chance, and
 score hides how few commits it came from, so widen the window with `--months` or read the ranking
 as complexity first. when no ranked file has churn at all - no git, a zip download, a repo whose
 last commit is older than the window - the score is complexity alone and the line says
-`ranked by complexity alone`.
+`ranked by complexity alone`. in a shallow clone (`git clone --depth`, or `actions/checkout`
+without `fetch-depth: 0`) the oldest commit has no parent to diff against, so git counts every
+file the project holds as changed in it; when the window reaches that commit the line says
+`from a shallow clone` in place of the other warnings, and `git fetch --unshallow` gives it the
+history to read.
 
 churn needs no parser, so `hotspots` and `ownership` rank Go, C#, Java, Ruby, Rust, PHP, Swift,
 Kotlin, Scala and C/C++ files as well as TypeScript, JavaScript and Python (`_test.go` files count

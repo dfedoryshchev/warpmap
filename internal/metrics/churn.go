@@ -18,6 +18,9 @@ type Churn map[string]int
 // worth ranking on. Below it, one commit more or less reorders the table.
 const ThinWindow = 20
 
+// ShallowNote is what a churn count read from a shallow clone is worth.
+const ShallowNote = "from a shallow clone, whose oldest commit counts every file as changed, so churn is not the history; git fetch --unshallow reads all of it"
+
 // Window is what reading the history found: how far back it looked, how many
 // commits touched the project in that time, and why it could not read any.
 type Window struct {
@@ -27,7 +30,10 @@ type Window struct {
 	Latest int
 	// Oldest is the date of the earliest commit a Latest window holds.
 	Oldest string
-	Err    error
+	// Shallow is set when the window reaches the cut of a shallow clone, whose
+	// oldest commit lists every file it holds as changed.
+	Shallow bool
+	Err     error
 }
 
 // Since says how far back churn reads: the last Months of history, or when
@@ -44,6 +50,9 @@ func (w Window) Note(ranked []Hotspot) string {
 		return "churn: no git history to read here - ranked by complexity alone"
 	}
 	window := "churn: " + w.Span()
+	if w.Shallow {
+		return window + " - " + ShallowNote
+	}
 	churned := false
 	for _, h := range ranked {
 		if h.Churn > 0 {
@@ -198,12 +207,14 @@ func ProjectCommits(dir string, files []string, since Since) ([]Commit, Window) 
 	w := Window{Months: since.Months, Latest: since.Commits}
 	commits, err := GitCommits(dir, since)
 	answered := err == nil
+	w.Shallow = answered && reachesCut(dir, commits)
 	for _, root := range nestedRepos(dir, files) {
 		nested, cerr := GitCommits(root, since)
 		if cerr != nil {
 			continue
 		}
 		answered = true
+		w.Shallow = w.Shallow || reachesCut(root, nested)
 		prefix, rerr := filepath.Rel(dir, root)
 		if rerr != nil {
 			w.Commits += len(nested)
@@ -227,6 +238,41 @@ func ProjectCommits(dir string, files []string, since Since) ([]Commit, Window) 
 		w.Err = err
 	}
 	return commits, w
+}
+
+// reachesCut says whether commits hold a commit a shallow clone of the repo at
+// dir was cut at. A clone deep enough that the cut sits below the window reads
+// whole counts and is not flagged.
+func reachesCut(dir string, commits []Commit) bool {
+	if len(commits) == 0 {
+		return false
+	}
+	out, err := gitcmd.Command(dir, "rev-parse", "--is-shallow-repository", "--git-path", "shallow").Output()
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 || strings.TrimSpace(lines[0]) != "true" {
+		return false
+	}
+	path := filepath.FromSlash(strings.TrimSpace(lines[1]))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	cut := map[string]bool{}
+	for _, line := range strings.Fields(string(b)) {
+		cut[line] = true
+	}
+	for _, c := range commits {
+		if cut[c.Hash] {
+			return true
+		}
+	}
+	return false
 }
 
 // nestedRepos finds the root of every repo below dir that holds one of files,

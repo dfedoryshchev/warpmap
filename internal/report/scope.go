@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dfedoryshchev/warpmap/internal/gitcmd"
+	"github.com/dfedoryshchev/warpmap/internal/metrics"
 	"github.com/dfedoryshchev/warpmap/internal/signal"
 )
 
@@ -142,6 +143,9 @@ func (r Report) churnLine() string {
 	if r.Window.Err != nil {
 		return "no git history to read"
 	}
+	if r.Window.Shallow {
+		return r.Window.Span() + " - " + metrics.ShallowNote
+	}
 	return r.Window.Span()
 }
 
@@ -214,6 +218,7 @@ type window struct {
 	Months     int  `json:"months"`
 	Commits    int  `json:"commits"`
 	GitHistory bool `json:"git_history"`
+	Shallow    bool `json:"shallow_clone"`
 }
 
 type limitations struct {
@@ -243,7 +248,7 @@ func (r Report) scopeJSON() scope {
 		Uncommitted: r.Dirty,
 		Warpmap:     r.Version,
 		Inputs:      inputSet{Files: len(r.Inputs), SHA256: r.Digest, Each: each},
-		Churn:       window{Months: r.Window.Months, Commits: r.Window.Commits, GitHistory: r.Window.Err == nil},
+		Churn:       window{Months: r.Window.Months, Commits: r.Window.Commits, GitHistory: r.Window.Err == nil, Shallow: r.Window.Shallow},
 		Coverage:    status,
 		Unsupported: unsupported,
 	}

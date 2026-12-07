@@ -284,6 +284,33 @@ func TestLimitationsCarryTheRunsOwnNumbers(t *testing.T) {
 	}
 }
 
+func TestScopeSaysWhenChurnCameFromAShallowClone(t *testing.T) {
+	dir := auditProject(t)
+	r := Build(dir, sources(t, dir), metrics.Churn{}, nil)
+	r.Window = metrics.Window{Months: 6, Commits: 1, Shallow: true}
+
+	if want := "- churn: 1 commit in the last 6 months - " + metrics.ShallowNote + "\n"; !strings.Contains(r.Markdown(), want) {
+		t.Fatalf("want %q in\n%s", want, r.Markdown())
+	}
+	raw, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pack struct {
+		Scope struct {
+			Churn struct {
+				Shallow bool `json:"shallow_clone"`
+			} `json:"churn_window"`
+		} `json:"scope"`
+	}
+	if err := json.Unmarshal(raw, &pack); err != nil {
+		t.Fatal(err)
+	}
+	if !pack.Scope.Churn.Shallow {
+		t.Fatalf("the pack's churn window does not say the clone is shallow:\n%s", raw)
+	}
+}
+
 // coverage is one word a reader can filter on, with the checks that could not
 // run named by the same ids the rows use.
 func TestCoverageSaysWhatTheRunCouldNotCheck(t *testing.T) {

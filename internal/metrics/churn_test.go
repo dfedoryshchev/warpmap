@@ -2,7 +2,10 @@ package metrics
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -93,6 +96,73 @@ func TestGitChurnCountsARenameWithNoSharedPartUnderTheNewName(t *testing.T) {
 	}
 }
 
+// shallowClone clones src the way a CI checkout does, with only its latest
+// depth commits.
+func shallowClone(t *testing.T, src string, depth int) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "clone")
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a plain path makes git copy the repository and ignore --depth; a file url does not.
+	url := "file:///" + strings.TrimPrefix(filepath.ToSlash(abs), "/")
+	if out, err := exec.Command("git", "clone", "-q", fmt.Sprintf("--depth=%d", depth), url, dst).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v\n%s", err, out)
+	}
+	t.Cleanup(func() {
+		filepath.WalkDir(filepath.Join(dst, ".git"), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				os.Chmod(p, 0o666)
+			}
+			return nil
+		})
+	})
+	return dst
+}
+
+// a shallow clone's oldest commit has no parent to diff against, so git lists
+// every file it holds as added and each one reads as churned once.
+func TestProjectCommitsSaysWhenAShallowCloneCutTheWindow(t *testing.T) {
+	repo := t.TempDir()
+	initRepo(t, repo)
+	commitFiles(t, repo, "one", map[string]string{"a.ts": "a\n", "b.ts": "b\n", "c.ts": "c\n"})
+	commitFiles(t, repo, "two", map[string]string{"a.ts": "a2\n"})
+	commitFiles(t, repo, "three", map[string]string{"a.ts": "a3\n", "sub/d.ts": "d\n"})
+	files := []string{filepath.Join(repo, "a.ts"), filepath.Join(repo, "b.ts"), filepath.Join(repo, "c.ts")}
+
+	full, w := ProjectChurn(repo, files, Since{Months: 6})
+	if want := (Churn{"a.ts": 3, "b.ts": 1, "c.ts": 1, "sub/d.ts": 1}); !reflect.DeepEqual(full, want) {
+		t.Fatalf("full clone: got %v, want %v", full, want)
+	}
+	ranked := []Hotspot{{File: "a.ts", Churn: 3}}
+	if note := w.Note(ranked); strings.Contains(note, "shallow") {
+		t.Errorf("full clone: the note warns of a shallow clone: %q", note)
+	}
+
+	clone := shallowClone(t, repo, 1)
+	cloned := []string{filepath.Join(clone, "a.ts"), filepath.Join(clone, "b.ts"), filepath.Join(clone, "c.ts")}
+	churn, w := ProjectChurn(clone, cloned, Since{Months: 6})
+	if want := (Churn{"a.ts": 1, "b.ts": 1, "c.ts": 1, "sub/d.ts": 1}); !reflect.DeepEqual(churn, want) {
+		t.Fatalf("depth 1: got %v, want every file at 1, %v", churn, want)
+	}
+	ranked = []Hotspot{{File: "a.ts", Churn: 1}}
+	if note := w.Note(ranked); !strings.Contains(note, "shallow clone") || !strings.Contains(note, "--unshallow") {
+		t.Errorf("depth 1: the note does not say the clone is shallow: %q", note)
+	}
+	if _, w := ProjectChurn(filepath.Join(clone, "sub"), nil, Since{Months: 6}); !w.Shallow {
+		t.Errorf("depth 1, read from a subdirectory: the window is not marked shallow")
+	}
+
+	// deep enough that the cut sits below the window's oldest commit: the counts are whole.
+	clone = shallowClone(t, repo, 2)
+	cloned = []string{filepath.Join(clone, "a.ts"), filepath.Join(clone, "b.ts"), filepath.Join(clone, "c.ts")}
+	_, w = ProjectChurn(clone, cloned, Since{Commits: 1})
+	if note := w.Note(ranked); strings.Contains(note, "shallow") {
+		t.Errorf("depth 2, latest 1 commit: the note warns of a cut it never reached: %q", note)
+	}
+}
+
 func keys(c Churn) []string {
 	var out []string
 	for k := range c {
@@ -120,6 +190,8 @@ func TestWindowNote(t *testing.T) {
 			"churn: 19 commits in the last 6 months - under 20, so churn differences are mostly noise; --months widens the window"},
 		{"enough", Window{Months: 6, Commits: ThinWindow}, churned,
 			"churn: 20 commits in the last 6 months"},
+		{"shallow", Window{Months: 6, Commits: 1, Shallow: true}, churned,
+			"churn: 1 commit in the last 6 months - " + ShallowNote},
 	} {
 		if got := tc.w.Note(tc.ranked); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)

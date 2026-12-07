@@ -124,6 +124,14 @@ All notable changes to this project are documented in this file.
   code.
 
 ### Fixed
+- Churn read from a shallow clone looked like history. The oldest commit of a clone made with
+  `--depth` has no parent to diff against, so git lists every file it holds as changed: at depth
+  1, the default of `actions/checkout`, every file reads churn 1 and the ranking is complexity
+  under a churn column that means nothing, with nothing said. When the window reaches the commit the clone was cut at,
+  the stderr churn line on every command that reads churn now says the counts come from a shallow
+  clone and that `git fetch --unshallow` reads the full history, and so does the report's `churn`
+  scope line, with `shallow_clone` set in the json's `churn_window`. A clone deep enough that the
+  cut sits below the window is not flagged
 - A repo someone handed over could point git at a network share. Its `commondir` or
   `objects/info/alternates` can name `\\host\share\...` (and its `.git` file can too, which Git
   for Windows refuses from 2.55.0 unless `safe.directory` allows the repo), and on Windows git
