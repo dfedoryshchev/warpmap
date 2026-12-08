@@ -36,6 +36,7 @@ type Report struct {
 	// InHotspots are the scanner findings that point into a top hotspot, nil
 	// when no scanner output was given.
 	InHotspots []InHotspot
+	Exposure   Exposure
 	// Deps are the bills of materials and vulnerability reports read, nil
 	// when none was given.
 	Deps *deps.Set
@@ -82,6 +83,7 @@ func Build(dir string, files []string, churn metrics.Churn, commits []metrics.Co
 		Specifiers: g.Specifiers,
 		Parsed:     byExt(files),
 	}
+	r.Exposure = expose(dir, files, g, r.Hotspots)
 	r.Findings, r.Unread = signal.Collect(dir, adapters...)
 	for _, e := range g.Edges {
 		if e.TypeOnly {
@@ -196,6 +198,7 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	r.writeExposure(&b)
 
 	if len(r.Findings) > 0 {
 		b.WriteString("## findings\n\n")
@@ -253,6 +256,7 @@ type pack struct {
 	WindowAuthors int           `json:"window_authors"`
 	HeldByOne     []held        `json:"held_by_one"`
 	InHotspots    *[]inHotspot  `json:"findings_in_hotspots,omitempty"`
+	Exposure      exposure      `json:"exposure"`
 	Findings      []packFinding `json:"findings"`
 	Dependencies  *dependencies `json:"dependencies,omitempty"`
 	Maturity      []measured    `json:"maturity"`
@@ -323,6 +327,7 @@ func (r Report) JSON() ([]byte, error) {
 		Limitations:   r.limitationsJSON(),
 		Coupling:      CoupledPairs(topCoupled(r.Coupling)),
 		HeldByOne:     []held{},
+		Exposure:      r.exposureJSON(),
 		Findings:      []packFinding{},
 		Dependencies:  r.depsJSON(),
 		Maturity:      r.maturityJSON(),

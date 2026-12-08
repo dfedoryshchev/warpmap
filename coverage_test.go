@@ -144,6 +144,103 @@ func TestCoverageNamesAReportItCannotRead(t *testing.T) {
 	}
 }
 
+// a.ts is the hottest file and every line of it ran; b.ts is second and line 2
+// never ran. core.ts has three shipped dependents and every line ran; dep.ts
+// has two and line 1 never ran.
+func exposureProject(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"src/a.ts":    strings.Repeat("if (x) { y(); }\n", 20),
+		"src/b.ts":    strings.Repeat("if (x) { y(); }\n", 10),
+		"src/core.ts": "export const core = 1;\n",
+		"src/dep.ts":  "export const dep = 1;\nexport const two = 2;\n",
+		"src/u1.ts":   "import { core } from \"./core\";\nimport { dep } from \"./dep\";\n",
+		"src/u2.ts":   "import { core } from \"./core\";\nimport { dep } from \"./dep\";\n",
+		"src/u3.ts":   "import { core } from \"./core\";\n",
+	})
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "src")
+	gitIn(t, dir, "commit", "-q", "-m", "init")
+	for i, e := range []struct {
+		file     string
+		branches int
+	}{{"src/a.ts", 20}, {"src/b.ts", 10}, {"src/a.ts", 20}} {
+		writeFiles(t, dir, map[string]string{e.file: strings.Repeat("if (x) { y(); }\n", e.branches) + "// " + strconv.Itoa(i) + "\n"})
+		gitIn(t, dir, "commit", "-q", "-am", "edit "+strconv.Itoa(i))
+	}
+	var lcov strings.Builder
+	record := func(file string, hits ...int) {
+		lcov.WriteString("SF:" + file + "\n")
+		for i, n := range hits {
+			lcov.WriteString("DA:" + strconv.Itoa(i+1) + "," + strconv.Itoa(n) + "\n")
+		}
+		lcov.WriteString("end_of_record\n")
+	}
+	record("src/a.ts", 1, 1, 1, 1)
+	record("src/b.ts", 1, 0, 1, 1)
+	record("src/core.ts", 1)
+	record("src/dep.ts", 0, 1)
+	record("src/u1.ts", 1, 1)
+	record("src/u2.ts", 1, 1)
+	record("src/u3.ts", 1)
+	writeFiles(t, dir, map[string]string{"coverage/lcov.info": lcov.String()})
+	return dir
+}
+
+func TestCoverageHotPutsTheHottestUncoveredFileFirst(t *testing.T) {
+	dir := exposureProject(t)
+	out, _, code := coverageBoth(t, dir, "--hot")
+	if code != 0 {
+		t.Fatalf("coverage --hot exited %d", code)
+	}
+	_, hot, ok := strings.Cut(out, "hot files with lines that never ran, the hottest first:\n")
+	if !ok {
+		t.Fatalf("coverage --hot printed no hot section:\n%s", out)
+	}
+	lines := strings.Split(strings.TrimRight(hot, "\n"), "\n")
+	if !strings.HasPrefix(lines[0], "  #2 ") || !strings.HasSuffix(lines[0], "covered=75.0%  src/b.ts  never ran: 2") || !strings.Contains(lines[0], "churn=2") {
+		t.Fatalf("first hot row %q, want src/b.ts at #2 with churn and its covered share", lines[0])
+	}
+	if strings.Contains(out, "src/a.ts") {
+		t.Fatalf("the hottest file ran every line and is still listed:\n%s", out)
+	}
+	if strings.Contains(out, "the most lines that never ran first") {
+		t.Fatalf("--hot printed the per-file list too:\n%s", out)
+	}
+}
+
+func TestCoverageWideLeavesOutAWideFileEveryLineOfWhichRan(t *testing.T) {
+	dir := exposureProject(t)
+	out, _, code := coverageBoth(t, dir, "--wide")
+	if code != 0 {
+		t.Fatalf("coverage --wide exited %d", code)
+	}
+	_, wide, ok := strings.Cut(out, "wide-reach files with lines that never ran, the most shipped dependents first:\n")
+	if !ok {
+		t.Fatalf("coverage --wide printed no wide section:\n%s", out)
+	}
+	if want := "  shipped=2   covered=50.0%  src/dep.ts  never ran: 1\n"; wide != want {
+		t.Fatalf("wide section\n%swant\n%s", wide, want)
+	}
+}
+
+func TestCoverageJSONCarriesTheHotAndWideLists(t *testing.T) {
+	dir := exposureProject(t)
+	out, _, code := coverageBoth(t, dir, "--hot", "--wide", "--json")
+	if code != 0 {
+		t.Fatalf("coverage --json exited %d", code)
+	}
+	for _, want := range []string{`"hot": [`, `"rank": 2`, `"file": "src/b.ts"`, `"wide": [`, `"shipped": 2`, `"file": "src/dep.ts"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("coverage --hot --wide --json does not carry %s in\n%s", want, out)
+		}
+	}
+	if plain, _, _ := coverageBoth(t, dir, "--json"); strings.Contains(plain, `"hot"`) || strings.Contains(plain, `"wide"`) {
+		t.Fatalf("--json without --hot or --wide carries the lists:\n%s", plain)
+	}
+}
+
 func TestCoverageWarnsWhenTheReportIsOlderThanTheLastCommit(t *testing.T) {
 	dir := coverageProject(t)
 	gitIn(t, dir, "init", "-q")

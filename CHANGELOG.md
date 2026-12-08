@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `coverage --hot` lists the hotspots, ranked as `hotspots` ranks them, that have churn in the
+  window and lines that never ran, hottest first; `coverage --wide` lists the files shipped files
+  depend on with lines that never ran, the most shipped dependents first. Each row prints its sort
+  key (rank, score and churn, or the dependent count) beside the covered share and the line ranges,
+  never one combined score; `--json` adds `hot` and `wide`. The report gains both as lead signals,
+  each item under a `wm-` id, and as `exposure` in the json; without a coverage report they read the
+  import edge, say so, and take `-untested` ids instead of `-uncovered`
 - `coverage <dir>` prints what the project's coverage report says ran: lines and functions hit of
   those instrumented, then per file the covered share and the lines that never ran collapsed to
   ranges (`12-18, 40`), the most such lines first; `--from <file>` names the report, `-n` caps the

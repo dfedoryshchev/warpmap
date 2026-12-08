@@ -173,6 +173,32 @@ the file's modification time; a copied report carries the copy's). exit codes: 0
 when there is none (stderr names the paths tried), when it cannot be read, or when it names none of
 the analysed files; 2 when `--from` names a file that is not there.
 
+a percentage on its own does not say where the gaps are. `--hot` and `--wide` put the report next
+to what warpmap already ranks, and print those lists in place of the per-file one:
+
+```
+$ warpmap coverage . --hot --wide
+lines: 14 of 16 ran (87.5%)
+functions: 0 of 0 ran (-)
+hot files with lines that never ran, the hottest first:
+  #2   0.333  churn=2   covered=75.0%  src/b.ts  never ran: 2
+  #3   0.008  churn=1   covered=50.0%  src/dep.ts  never ran: 1
+wide-reach files with lines that never ran, the most shipped dependents first:
+  shipped=2   covered=50.0%  src/dep.ts  never ran: 1
+```
+
+`--hot` walks the `hotspots` ranking (the same files, churn window and complexity measure, `--months`
+and `--commits` included) and keeps the files with churn in the window and at least one line that
+never ran; `#2` is the file's place in that ranking, so a hottest file whose every line ran is not
+listed and the next one is. `--wide` takes each shipped file at least one shipped file depends on,
+directly or through others (the blast radius `trace` and `testgap` count, tests left out), and keeps
+those with a line that never ran, the most dependents first, then the most such lines. a file
+the report leaves out is on neither list, since there are no lines to name; an analysed source
+file of that kind is on the `not in the report` line. each list prints its own sort key beside the covered share and the two
+are never combined into one score. `-n` caps each list, and `--json` adds `hot` (each with `rank`,
+`file`, `score`, `churn`, `complexity`, `lines` and `uncovered`) and `wide` (each with `file`,
+`shipped`, `lines` and `uncovered`) to the json, only when asked for.
+
 that is the whole audit loop: what is risky, what depends on it, what is untested.
 `warpmap report . -o audit.md` writes the same findings to one markdown file you can hand
 to someone else. flags read the same wherever you put them, so
@@ -348,6 +374,24 @@ listed at each. in the json it is `findings_in_hotspots`, each with `file`, `lin
 (the rank), `score`, `source_tool`, `rule_id`, `severity` and `message`; without `--sarif`
 neither the section nor the key is there.
 
+fourth and fifth, the two lists `coverage --hot` and `--wide` print: of the top ten hotspots with
+churn in the window, the files with lines no test ran, hottest first, and the files the most
+shipped files depend on with lines no test ran, up to ten, each item under its own id
+(`wm-hot-uncovered-<hash>`, `wm-wide-uncovered-<hash>`, the hash over the file) with its sort key
+and its lines beside each other, not combined:
+
+```
+- `wm-hot-uncovered-1722ef5a` `src/b.ts` - hotspot #2 (score 0.333, churn 2) - 75.0% of 4 lines ran, never ran: 2
+- `wm-wide-uncovered-c3f5c168` `src/dep.ts` - 2 shipped files depend on it - 50.0% of 2 lines ran, never ran: 1
+```
+
+the hot list walks the report's own hotspots table. with no coverage report read, both lists say so
+and fall back to the files no test imports, the structural measure `testgap` uses, under the ids
+`wm-hot-untested-<hash>` and `wm-wide-untested-<hash>`; one list never mixes the two. in the json
+it is `exposure`: `tested_by` (the report's path, or `imports`), `hot` (each with `id`, `file`,
+`hotspot`, `score`, `churn`, and `lines` and `uncovered` when a report was read) and `wide` (`id`,
+`file`, `shipped`, and the same two).
+
 ### then keep it from getting worse
 
 snapshot the state you inherited, change something, and ask whether it got better or worse:
@@ -483,7 +527,8 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   only for its types. with a coverage report present, tested means its lines ran (see above)
 - `coverage <dir>` - what the project's coverage report says ran: lines and functions in total,
   then per file the covered share and the lines that never ran as ranges (`--from`, `-n`,
-  `--json`; see above)
+  `--json`; see above); `--hot` and `--wide` list the hotspots and the widest-reach files with
+  lines that never ran instead
 
 **work with agents**
 - `brief <dir> <file>` - a context pack to hand an agent before it touches a file

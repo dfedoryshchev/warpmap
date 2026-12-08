@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,6 +92,16 @@ func (f File) Uncovered() []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// Share is hit of found as a percentage, "-" when found is 0. It floors to a
+// tenth of a percent, so a file with one line in a thousand never run does not
+// read as 100.0%.
+func Share(hit, found int) string {
+	if found == 0 {
+		return "-"
+	}
+	return strconv.FormatFloat(math.Floor(float64(hit)*1000/float64(found))/10, 'f', 1, 64) + "%"
 }
 
 // Ranges collapses sorted line numbers into runs: 12-18, 40.

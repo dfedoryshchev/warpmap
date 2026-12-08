@@ -3,7 +3,6 @@ package main
 import (
 	"flag"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +13,8 @@ import (
 	"github.com/dfedoryshchev/warpmap/internal/coverage"
 	"github.com/dfedoryshchev/warpmap/internal/covreport"
 	"github.com/dfedoryshchev/warpmap/internal/gitcmd"
+	"github.com/dfedoryshchev/warpmap/internal/graph"
+	"github.com/dfedoryshchev/warpmap/internal/metrics"
 	"github.com/dfedoryshchev/warpmap/internal/risk"
 )
 
@@ -22,9 +23,12 @@ func coverageCmd(args []string) int {
 	from := fset.String("from", "", "read this coverage report (lcov, istanbul json or cobertura xml) instead of looking for one")
 	top := fset.Int("n", 15, "how many files to show; 0 shows all")
 	asJSON := fset.Bool("json", false, "print the totals and every file as json")
+	hot := fset.Bool("hot", false, "list the hotspots with lines that never ran, hottest first, instead of every file")
+	wide := fset.Bool("wide", false, "list the files the most shipped files depend on with lines that never ran, instead of every file")
+	months := monthsFlag(fset)
 	dir := arg(parseArgs(fset, args), 0)
 	if dir == "" {
-		fmt.Fprintln(os.Stderr, "usage: warpmap coverage <dir> [--from <report>]")
+		fmt.Fprintln(os.Stderr, "usage: warpmap coverage <dir> [--from <report>] [--hot] [--wide]")
 		return 2
 	}
 	var r covreport.Report
@@ -57,13 +61,7 @@ func coverageCmd(args []string) int {
 	fmt.Fprintf(os.Stderr, "coverage: read from %s (%s)\n", r.Path, r.Format)
 	warnIfStale(dir, path, r.Path, in)
 
-	type row struct {
-		file      string
-		counts    covreport.Counts
-		uncovered []int
-		typesOnly bool
-	}
-	var rows []row
+	var rows []coverageRow
 	var total covreport.Counts
 	var unreported []string
 	for _, f := range files {
@@ -77,7 +75,7 @@ func coverageCmd(args []string) int {
 		c := cf.Counts()
 		total = total.Add(c)
 		ext := filepath.Ext(f)
-		rows = append(rows, row{rel(dir, f), c, cf.Uncovered(), c.Lines == 0 && c.Functions == 0 && (ext == ".ts" || ext == ".tsx")})
+		rows = append(rows, coverageRow{rel(dir, f), c, cf.Uncovered(), c.Lines == 0 && c.Functions == 0 && (ext == ".ts" || ext == ".tsx")})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -90,10 +88,55 @@ func coverageCmd(args []string) int {
 		return a.file < b.file
 	})
 
+	src := risk.Source{Ran: in}
+	var hotRows []risk.Hot
+	var wideRows []risk.Wide
+	if *hot {
+		ranked := rankedFiles(dir)
+		churn, window := metrics.ProjectChurn(dir, ranked, months.since())
+		hs, _ := rankHotspots(dir, ranked, churn)
+		fmt.Fprintln(os.Stderr, window.Note(hs))
+		hotRows = risk.HotUncovered(hs, src)
+	}
+	if *wide {
+		wideRows = risk.WideUncovered(dir, graph.Build(files), src)
+	}
+
 	if *asJSON {
 		type hits struct {
 			Hit   int `json:"hit"`
 			Found int `json:"found"`
+		}
+		type hotJSON struct {
+			Rank       int      `json:"rank"`
+			File       string   `json:"file"`
+			Score      float64  `json:"score"`
+			Churn      int      `json:"churn"`
+			Complexity int      `json:"complexity"`
+			Lines      hits     `json:"lines"`
+			Uncovered  []string `json:"uncovered"`
+		}
+		type wideJSON struct {
+			File      string   `json:"file"`
+			Shipped   int      `json:"shipped"`
+			Lines     hits     `json:"lines"`
+			Uncovered []string `json:"uncovered"`
+		}
+		var hotOut *[]hotJSON
+		if *hot {
+			list := []hotJSON{}
+			for _, h := range hotRows {
+				list = append(list, hotJSON{h.Rank, rel(dir, h.File), h.Score, h.Churn, h.Complexity, hits{h.Counts.LinesHit, h.Counts.Lines}, covreport.Ranges(h.Uncovered)})
+			}
+			hotOut = &list
+		}
+		var wideOut *[]wideJSON
+		if *wide {
+			list := []wideJSON{}
+			for _, w := range wideRows {
+				list = append(list, wideJSON{rel(dir, w.File), w.Shipped, hits{w.Counts.LinesHit, w.Counts.Lines}, covreport.Ranges(w.Uncovered)})
+			}
+			wideOut = &list
 		}
 		type fileJSON struct {
 			File      string   `json:"file"`
@@ -113,40 +156,58 @@ func coverageCmd(args []string) int {
 			unreported = []string{}
 		}
 		writeJSON(os.Stdout, struct {
-			From       string     `json:"from"`
-			Format     string     `json:"format"`
-			Lines      hits       `json:"lines"`
-			Functions  hits       `json:"functions"`
-			Files      []fileJSON `json:"files"`
-			Outside    []string   `json:"outside"`
-			Unreported []string   `json:"unreported"`
-		}{filepath.ToSlash(r.Path), r.Format, hits{total.LinesHit, total.Lines}, hits{total.FunctionsHit, total.Functions}, out, outside, unreported})
+			From       string      `json:"from"`
+			Format     string      `json:"format"`
+			Lines      hits        `json:"lines"`
+			Functions  hits        `json:"functions"`
+			Files      []fileJSON  `json:"files"`
+			Outside    []string    `json:"outside"`
+			Unreported []string    `json:"unreported"`
+			Hot        *[]hotJSON  `json:"hot,omitempty"`
+			Wide       *[]wideJSON `json:"wide,omitempty"`
+		}{filepath.ToSlash(r.Path), r.Format, hits{total.LinesHit, total.Lines}, hits{total.FunctionsHit, total.Functions}, out, outside, unreported, hotOut, wideOut})
 		return 0
 	}
 
-	fmt.Printf("lines: %d of %d ran (%s)\n", total.LinesHit, total.Lines, share(total.LinesHit, total.Lines))
-	fmt.Printf("functions: %d of %d ran (%s)\n", total.FunctionsHit, total.Functions, share(total.FunctionsHit, total.Functions))
-	limit := *top
-	if limit <= 0 || limit > len(rows) {
-		limit = len(rows)
+	fmt.Printf("lines: %d of %d ran (%s)\n", total.LinesHit, total.Lines, covreport.Share(total.LinesHit, total.Lines))
+	fmt.Printf("functions: %d of %d ran (%s)\n", total.FunctionsHit, total.Functions, covreport.Share(total.FunctionsHit, total.Functions))
+	capped := func(n int) int {
+		if *top <= 0 || *top > n {
+			return n
+		}
+		return *top
 	}
-	fmt.Printf("%d %s in the report, the most lines that never ran first:\n", len(rows), plural(len(rows), "file", "files"))
-	for _, x := range rows[:limit] {
-		switch {
-		case x.typesOnly:
-			fmt.Printf("  %s  (%s)\n", x.file, risk.TypesOnlyTag)
-		case x.counts.Lines == 0:
-			fmt.Printf("  %s  (no lines to run)\n", x.file)
-		default:
-			line := fmt.Sprintf("  covered=%-6s uncovered=%-4d %s", share(x.counts.LinesHit, x.counts.Lines), len(x.uncovered), x.file)
-			if len(x.uncovered) > 0 {
-				line += "  never ran: " + strings.Join(covreport.Ranges(x.uncovered), ", ")
-			}
-			fmt.Println(line)
+	more := func(shown, n int) {
+		if shown < n {
+			fmt.Printf("  ... and %d more (-n 0 shows all)\n", n-shown)
 		}
 	}
-	if limit < len(rows) {
-		fmt.Printf("  ... and %d more (-n 0 shows all)\n", len(rows)-limit)
+	if *hot {
+		fmt.Println("hot files with lines that never ran, the hottest first:")
+		if len(hotRows) == 0 {
+			fmt.Println("  none")
+		}
+		limit := capped(len(hotRows))
+		for _, h := range hotRows[:limit] {
+			fmt.Printf("  #%-3d %.3f  churn=%-3d covered=%-6s %s  never ran: %s\n",
+				h.Rank, h.Score, h.Churn, covreport.Share(h.Counts.LinesHit, h.Counts.Lines), rel(dir, h.File), strings.Join(covreport.Ranges(h.Uncovered), ", "))
+		}
+		more(limit, len(hotRows))
+	}
+	if *wide {
+		fmt.Println("wide-reach files with lines that never ran, the most shipped dependents first:")
+		if len(wideRows) == 0 {
+			fmt.Println("  none")
+		}
+		limit := capped(len(wideRows))
+		for _, w := range wideRows[:limit] {
+			fmt.Printf("  shipped=%-3d covered=%-6s %s  never ran: %s\n",
+				w.Shipped, covreport.Share(w.Counts.LinesHit, w.Counts.Lines), rel(dir, w.File), strings.Join(covreport.Ranges(w.Uncovered), ", "))
+		}
+		more(limit, len(wideRows))
+	}
+	if !*hot && !*wide {
+		printCoverageRows(dir, rows, capped(len(rows)))
 	}
 	if len(outside) > 0 {
 		fmt.Printf("%d %s outside the analysed files, not in the totals: %s\n",
@@ -159,13 +220,32 @@ func coverageCmd(args []string) int {
 	return 0
 }
 
-// share floors to a tenth of a percent, so a file with one line in a thousand
-// never run does not read as 100.0%.
-func share(hit, found int) string {
-	if found == 0 {
-		return "-"
+type coverageRow struct {
+	file      string
+	counts    covreport.Counts
+	uncovered []int
+	typesOnly bool
+}
+
+func printCoverageRows(dir string, rows []coverageRow, limit int) {
+	fmt.Printf("%d %s in the report, the most lines that never ran first:\n", len(rows), plural(len(rows), "file", "files"))
+	for _, x := range rows[:limit] {
+		switch {
+		case x.typesOnly:
+			fmt.Printf("  %s  (%s)\n", x.file, risk.TypesOnlyTag)
+		case x.counts.Lines == 0:
+			fmt.Printf("  %s  (no lines to run)\n", x.file)
+		default:
+			line := fmt.Sprintf("  covered=%-6s uncovered=%-4d %s", covreport.Share(x.counts.LinesHit, x.counts.Lines), len(x.uncovered), x.file)
+			if len(x.uncovered) > 0 {
+				line += "  never ran: " + strings.Join(covreport.Ranges(x.uncovered), ", ")
+			}
+			fmt.Println(line)
+		}
 	}
-	return strconv.FormatFloat(math.Floor(float64(hit)*1000/float64(found))/10, 'f', 1, 64) + "%"
+	if limit < len(rows) {
+		fmt.Printf("  ... and %d more (-n 0 shows all)\n", len(rows)-limit)
+	}
 }
 
 func plural(n int, one, many string) string {
