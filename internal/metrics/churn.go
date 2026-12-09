@@ -99,14 +99,19 @@ func plural(n int, unit string) string {
 }
 
 // Commit is one commit in the window: its hash, its author after the repo's
-// .mailmap, and the files it changed, keyed as Churn keys them.
+// .mailmap, the people its message names in a CoauthorTrailer, and the files it
+// changed, keyed as Churn keys them.
 type Commit struct {
-	Hash  string
-	Name  string
-	Email string
-	Date  string
-	Files []string
+	Hash      string
+	Name      string
+	Email     string
+	Date      string
+	Coauthors []string
+	Files     []string
 }
+
+// CoauthorTrailer is the git trailer a commit names a second author in.
+const CoauthorTrailer = "Co-authored-by"
 
 // GitCommits reads the window since covers under dir, one Commit per commit that
 // changed something there. dir may sit below the repo root: only its own changes
@@ -118,15 +123,17 @@ func GitCommits(dir string, since Since) ([]Commit, error) {
 		window = fmt.Sprintf("--max-count=%d", since.Commits)
 	}
 	out, err := gitcmd.Command(dir, "log", window, "--no-merges", "--no-ext-diff", "--no-textconv",
-		"--relative", "-z", "--numstat", "--date=short", "--format=%x00%H%x00%aN%x00%aE%x00%ad", "--", ".").Output()
+		"--relative", "-z", "--numstat", "--date=short", "--format="+logFormat, "--", ".").Output()
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(string(out)), nil
 }
 
-// parseLog reads `git log -z --numstat --date=short --format=%x00%H%x00%aN%x00%aE%x00%ad`.
-// Every field ends in NUL, so an empty field starts a commit, the next four are
+const logFormat = "%x00%H%x00%aN%x00%aE%x00%ad%x00%(trailers:key=" + CoauthorTrailer + ",valueonly,separator=%x1f)"
+
+// parseLog reads `git log -z --numstat --date=short --format=<logFormat>`.
+// Every field ends in NUL, so an empty field starts a commit, the next five are
 // its header, and each file is `added<TAB>deleted<TAB>path`, or for a rename an empty
 // path followed by the old and the new name as fields of their own.
 func parseLog(out string) []Commit {
@@ -135,11 +142,17 @@ func parseLog(out string) []Commit {
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
 		if f == "" {
-			if i+4 >= len(fields) {
+			if i+5 >= len(fields) {
 				break
 			}
-			commits = append(commits, Commit{Hash: strings.TrimSpace(fields[i+1]), Name: fields[i+2], Email: fields[i+3], Date: fields[i+4]})
-			i += 4
+			c := Commit{Hash: strings.TrimSpace(fields[i+1]), Name: fields[i+2], Email: fields[i+3], Date: fields[i+4]}
+			for _, v := range strings.Split(fields[i+5], "\x1f") {
+				if v = strings.TrimSpace(v); v != "" {
+					c.Coauthors = append(c.Coauthors, v)
+				}
+			}
+			commits = append(commits, c)
+			i += 5
 			if i+1 < len(fields) {
 				// git ends the header with a newline before the first file, inside that file's field.
 				fields[i+1] = strings.TrimPrefix(fields[i+1], "\n")

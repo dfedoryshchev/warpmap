@@ -535,6 +535,9 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
 - `explain <dir>` - deprecated, removed in 0.3.0; `brief` and `mcp` give an agent the same
   facts to narrate
 - `mcp` - run as an MCP server so an agent can query the risk map live
+- `hazards <dir>` - where an agent edit is most likely to do damage, the guardrails and
+  instruction files the repo has, and a floor on the commits that name an agent (`--json`; see
+  below)
 
 json from `hotspots`, `ownership` and `testgap` names files the way their text does, relative to
 the analysed directory with forward slashes; `-n` caps the list, and a project with nothing to
@@ -904,6 +907,74 @@ it: the surface is four tools over stdio, and any MCP client can drive it.
 an agent that runs `risk` before an edit and, on a risky verdict, parks the change for a person
 with warpmap's output as the reason, from the command line and over MCP, is in
 [examples/agent-parks-a-hot-edit.md](examples/agent-parks-a-hot-edit.md).
+
+### where an agent edit is most likely to do damage
+
+the files where an agent does damage are the ones where a person does: changed often, hard to
+read, depended on widely, run by no test. `hazards` puts those facts side by side, with what the
+repo gives an agent to work from, on a repo of three files whose busiest one was last changed by
+an agent app:
+
+```
+$ warpmap hazards .
+The top 10 hotspots with churn in the window, hottest first, beside the shipped files that depend on them, whether a test runs them (tested by: imports) and the agent commits that changed them. Not combined into a score.
+  #1   1.000  churn=2   shipped=1   untested          agent>=1   src/busy.ts
+  #2   0.042  churn=1   shipped=0   tested            agent>=0   src/use.ts
+guardrails, at the root:
+  tests: 1 test file
+  ci config: absent
+  type config: tsconfig.json
+  lint config: absent
+instruction files:
+  AGENTS.md (56 bytes)
+  CLAUDE.md (8 bytes)
+  AGENTS.md is not read by Claude Code by default: CLAUDE.md sits on its path with no @AGENTS.md line (code.claude.com/docs/en/memory, "When Claude Code reads AGENTS.md")
+agent footprint, a floor, not a share:
+  at least 1 commit in the window names a known agent as author or in a Co-authored-by trailer; at least 1 of them changed a top hotspot
+  Devin 1
+  window: 2 commits in the last 6 months
+  a squash merge keeps a trailer only when its message carries it over, and an agent that commits under a person's name with no trailer is not counted
+```
+
+the hazard rows are the `hotspots` ranking (same files, window and complexity measure) with churn in
+the window, each beside its shipped dependents (the blast radius `trace` counts, tests left out),
+whether a test runs it (a coverage report's lines when one is found, as `testgap` reads it, else a
+test's import; `not in the graph` for a language the import graph does not parse) and how many
+commits naming an agent changed it. nothing is combined into a score, and there is no readiness
+level: the tool states what it found.
+
+the guardrails are file names at the root of the analysed directory: test files counted from the
+walk, then CI config (`.github/workflows/*.yml`, `.gitlab-ci.yml`, `.circleci/config.yml`,
+`azure-pipelines.yml`, `Jenkinsfile`, `.buildkite/pipeline.yml`), type config (`tsconfig.json`,
+`jsconfig.json`, `mypy.ini`, `pyrightconfig.json`, or a `[tool.mypy]` / `[tool.pyright]` table in
+`pyproject.toml`) and lint config (eslint, biome, oxlint, ruff, flake8, pylint, golangci-lint, or a
+`[tool.ruff]` / `[tool.pylint]` table). config kept only inside a package below the root reads as
+absent.
+
+the instruction files are every `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and
+`.github/copilot-instructions.md` the walk finds, with their size. Claude Code reads an `AGENTS.md`
+only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or
+above it, unless a `CLAUDE.md` imports it with an `@AGENTS.md` line (its
+[memory docs](https://code.claude.com/docs/en/memory), "When Claude Code reads AGENTS.md"). so each
+`AGENTS.md` with one of those in its directory or above it, up to the analysed directory, and no
+`@AGENTS.md` line in the `CLAUDE.md` beside it, is named with the file that shadows it. a setting
+can change that, and the tool cannot see the setting.
+
+the agent footprint reads the same window as churn and counts a commit when its author, or a
+`Co-authored-by` trailer in its message, is one of these addresses: `noreply@anthropic.com`
+(Claude Code), `cursoragent@cursor.com` (Cursor), the `devin-ai-integration[bot]` app (Devin) and
+the `copilot-swe-agent[bot]` app (the GitHub Copilot coding agent). automation bots such as
+dependabot, renovate and github-actions are not agents and are never counted, and no author is
+filtered out of churn. every count is a floor: a squash merge keeps a trailer only when its message
+carries it over, an agent working under a person's name with no trailer leaves no mark, and an
+agent not on the list is not seen. so the line says "at least", never a share of the commits.
+
+`--json` prints the same as `tested_by`, `hazards` (each with `file`, `hotspot`, `score`, `churn`,
+`shipped_dependents`, `tested` and `agent_commits_at_least`), `guardrails` (`name`, `found`),
+`instruction_files` (`file`, `bytes`), `agents_md_shadowed` (`file`, `by`) and `agent_footprint`
+(`at_least`, `in_hotspots_at_least`, `by_agent`, `window`). `report` carries the section as the last of
+its lead signals, ranked on the report's own hotspots table, and the same object as `agent_hazards` in
+its json.
 
 ## what talks to the network
 

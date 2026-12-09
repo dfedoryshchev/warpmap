@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `hazards <dir>` lists the top hotspots with churn in the window beside their shipped dependents,
+  whether a test runs them and the commits naming an agent that changed them, never combined into a
+  score; then the guardrails at the root (test files, CI, type and lint config), the instruction
+  files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`) with an
+  `AGENTS.md` that Claude Code does not read by default named with the file that shadows it, and
+  the agent footprint as a floor: commits whose author or `Co-authored-by` trailer is a listed
+  agent address, how many changed a top hotspot, and why the count is "at least". `--json` prints
+  the same; the report carries it as a lead signal and as `agent_hazards` in its json
 - `coverage --hot` lists the hotspots, ranked as `hotspots` ranks them, that have churn in the
   window and lines that never ran, hottest first; `coverage --wide` lists the files shipped files
   depend on with lines that never ran, the most shipped dependents first. Each row prints its sort

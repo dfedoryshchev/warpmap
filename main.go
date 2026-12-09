@@ -60,6 +60,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  diff <dir>             ratchet: better or worse since the baseline")
 	fmt.Fprintln(w, "  risk <dir> <file>...   blast radius + test gaps for a change")
 	fmt.Fprintln(w, "  brief <dir> <file>     a context pack to hand an agent")
+	fmt.Fprintln(w, "  hazards <dir>          where an agent edit is most likely to do damage (--json)")
 	fmt.Fprintln(w, "  explain <dir>          narrate the top hotspot (LLM, offline fallback)")
 	fmt.Fprintln(w, "  mcp                    run as an MCP server over stdio")
 	fmt.Fprintln(w, "  help, version          this list, or the version")
@@ -1166,7 +1167,10 @@ func buildReport(dir string, since metrics.Since, depFiles []string, scans ...st
 	fmt.Fprintln(os.Stderr, window.Note(r.Hotspots))
 	r.Version = version
 	r.Window = window
-	for _, f := range rankedFiles(dir) {
+	ranked := rankedFiles(dir)
+	a := assessHazards(dir, r.Hotspots, commits, window, ranked)
+	r.Hazards = &a
+	for _, f := range ranked {
 		if !sourceExt[filepath.Ext(f)] {
 			r.Unparsed = append(r.Unparsed, f)
 		}
@@ -1265,6 +1269,8 @@ func main() {
 		os.Exit(couplingCmd(os.Args[2:]))
 	case "risk":
 		os.Exit(riskCmd(os.Args[2:]))
+	case "hazards":
+		os.Exit(hazardsCmd(os.Args[2:]))
 	case "explain":
 		os.Exit(explainCmd(os.Args[2:]))
 	case "brief":

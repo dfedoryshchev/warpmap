@@ -7,6 +7,7 @@ import (
 
 	"github.com/dfedoryshchev/warpmap/internal/deps"
 	"github.com/dfedoryshchev/warpmap/internal/graph"
+	"github.com/dfedoryshchev/warpmap/internal/hazard"
 	"github.com/dfedoryshchev/warpmap/internal/metrics"
 	"github.com/dfedoryshchev/warpmap/internal/signal"
 )
@@ -40,6 +41,9 @@ type Report struct {
 	// Deps are the bills of materials and vulnerability reports read, nil
 	// when none was given.
 	Deps *deps.Set
+	// Hazards is where an agent edit is most likely to do damage, nil until
+	// the caller, who walks the instruction files, assesses it.
+	Hazards *hazard.Assessment
 
 	// Commit is HEAD of the repo at Dir, "" when Dir is not in one; Dirty is
 	// whether the tree under Dir had moved past it.
@@ -199,6 +203,10 @@ func (r Report) Markdown() string {
 		b.WriteString("\n")
 	}
 	r.writeExposure(&b)
+	if r.Hazards != nil {
+		b.WriteString("### where an agent edit is most likely to do damage\n\n")
+		b.WriteString(r.Hazards.Render(true))
+	}
 
 	if len(r.Findings) > 0 {
 		b.WriteString("## findings\n\n")
@@ -248,19 +256,20 @@ type packFinding struct {
 }
 
 type pack struct {
-	Files         int           `json:"files"`
-	Edges         int           `json:"edges"`
-	Scope         scope         `json:"scope"`
-	Limitations   limitations   `json:"limitations"`
-	Coupling      []Coupled     `json:"coupling"`
-	WindowAuthors int           `json:"window_authors"`
-	HeldByOne     []held        `json:"held_by_one"`
-	InHotspots    *[]inHotspot  `json:"findings_in_hotspots,omitempty"`
-	Exposure      exposure      `json:"exposure"`
-	Findings      []packFinding `json:"findings"`
-	Dependencies  *dependencies `json:"dependencies,omitempty"`
-	Maturity      []measured    `json:"maturity"`
-	Hotspots      []ranked      `json:"hotspots"`
+	Files         int                `json:"files"`
+	Edges         int                `json:"edges"`
+	Scope         scope              `json:"scope"`
+	Limitations   limitations        `json:"limitations"`
+	Coupling      []Coupled          `json:"coupling"`
+	WindowAuthors int                `json:"window_authors"`
+	HeldByOne     []held             `json:"held_by_one"`
+	InHotspots    *[]inHotspot       `json:"findings_in_hotspots,omitempty"`
+	Exposure      exposure           `json:"exposure"`
+	Hazards       *hazard.Assessment `json:"agent_hazards,omitempty"`
+	Findings      []packFinding      `json:"findings"`
+	Dependencies  *dependencies      `json:"dependencies,omitempty"`
+	Maturity      []measured         `json:"maturity"`
+	Hotspots      []ranked           `json:"hotspots"`
 }
 
 type inHotspot struct {
@@ -328,6 +337,7 @@ func (r Report) JSON() ([]byte, error) {
 		Coupling:      CoupledPairs(topCoupled(r.Coupling)),
 		HeldByOne:     []held{},
 		Exposure:      r.exposureJSON(),
+		Hazards:       r.Hazards,
 		Findings:      []packFinding{},
 		Dependencies:  r.depsJSON(),
 		Maturity:      r.maturityJSON(),
