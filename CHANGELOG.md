@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `coverage --run` runs the project's own coverage command, then reads the report it wrote: the
+  `coverage.command` line in `warpmap.json` through the platform shell, else a found command run as
+  its own program (a `coverage` or `test:coverage` package script through `npm run`, the project's
+  vitest or jest with the lcov and json reporters, `pytest --cov --cov-report=xml` when `pytest-cov`
+  is named in the python config, else `coverage run -m pytest` then `coverage xml`). It runs only on
+  `--run`: `coverage.command` picks the command but never starts it alone, and without `--run` a set
+  key with no report gets one stderr line saying `--run` would run it; never from `collect`, the MCP
+  tools or the action. The command is printed on stderr first and the suite's output goes to stderr;
+  a failing suite's report is still read, with its exit code named; nothing is installed, and a
+  missing program is named with the command that would have run; `--timeout` (default 30m) stops a
+  hung suite
 - `hazards <dir>` lists the top hotspots with churn in the window beside their shipped dependents,
   whether a test runs them and the commits naming an agent that changed them, never combined into a
   score; then the guardrails at the root (test files, CI, type and lint config), the instruction

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dfedoryshchev/warpmap/internal/config"
 	"github.com/dfedoryshchev/warpmap/internal/coverage"
 	"github.com/dfedoryshchev/warpmap/internal/covreport"
 	"github.com/dfedoryshchev/warpmap/internal/gitcmd"
@@ -25,11 +26,25 @@ func coverageCmd(args []string) int {
 	asJSON := fset.Bool("json", false, "print the totals and every file as json")
 	hot := fset.Bool("hot", false, "list the hotspots with lines that never ran, hottest first, instead of every file")
 	wide := fset.Bool("wide", false, "list the files the most shipped files depend on with lines that never ran, instead of every file")
+	run := fset.Bool("run", false, "run the project's coverage command first (coverage.command in warpmap.json, else one found in the project); this runs the project's code")
+	timeout := fset.Duration("timeout", 30*time.Minute, "stop the coverage command after this long; 0 waits for it")
 	months := monthsFlag(fset)
 	dir := arg(parseArgs(fset, args), 0)
 	if dir == "" {
-		fmt.Fprintln(os.Stderr, "usage: warpmap coverage <dir> [--from <report>] [--hot] [--wide]")
+		fmt.Fprintln(os.Stderr, "usage: warpmap coverage <dir> [--from <report> | --run [--timeout <d>]] [--hot] [--wide]")
 		return 2
+	}
+	if *run && *from != "" {
+		fmt.Fprintln(os.Stderr, "--run writes the report coverage reads; it cannot be given with --from")
+		return 2
+	}
+	cfg := loadConfig(dir)
+	if *run {
+		if code := runCoverageCommand(dir, cfg, *timeout); code != 0 {
+			return code
+		}
+	} else if *from == "" && cfg.Coverage.Command != "" && !reportPresent(dir) {
+		fmt.Fprintf(os.Stderr, "coverage: %s sets coverage.command; --run would run it\n", config.FileName)
 	}
 	var r covreport.Report
 	var err error

@@ -132,8 +132,8 @@ tested when the report says at least one of its lines or functions ran. warpmap 
 `coverage/lcov.info`, `lcov.info`, `coverage/coverage-final.json`, `coverage.xml` and
 `cobertura.xml`, in that order, and tells the format from the content: lcov, istanbul's json
 coverage map (what nyc, jest, vitest and c8 write as `json`) or Cobertura XML (what coverage.py,
-pytest-cov and istanbul's `cobertura` reporter write). warpmap reads the report, it never runs your
-suite. paths in the report can be absolute or relative to the project, with or without a leading
+pytest-cov and istanbul's `cobertura` reporter write). warpmap reads the report; only
+`coverage --run` runs your suite (see below). paths in the report can be absolute or relative to the project, with or without a leading
 `./`; a Cobertura file name is read against the first `<source>` directory that holds it, and
 against the project when none does, so a report written on a CI runner still lines up.
 the first stderr line says which one was used,
@@ -198,6 +198,48 @@ file of that kind is on the `not in the report` line. each list prints its own s
 are never combined into one score. `-n` caps each list, and `--json` adds `hot` (each with `rank`,
 `file`, `score`, `churn`, `complexity`, `lines` and `uncovered`) and `wide` (each with `file`,
 `shipped`, `lines` and `uncovered`) to the json, only when asked for.
+
+with no report yet, `--run` runs the project's own coverage command first and then reads what it
+wrote. running a suite runs the project's code, so warpmap never does it on its own: only
+`coverage --run` does, whatever `warpmap.json` says, since that file comes with the repo you point
+warpmap at. without `--run`, a `coverage.command` and no report get one stderr line saying `--run`
+would run it, and nothing starts. `collect`, the MCP tools and the github action never run it. the command is printed on
+stderr before it starts, and the suite's own output goes to stderr too, so stdout stays the
+summary (or the json):
+
+```
+$ warpmap coverage . --run
+coverage: running npm run coverage (the package.json script "coverage")
+...the suite's own output...
+coverage: read from coverage/lcov.info (lcov)
+lines: 4 of 6 ran (66.6%)
+functions: 2 of 3 ran (66.6%)
+2 files in the report, the most lines that never ran first:
+  covered=60.0%  uncovered=2    src/cart.ts  never ran: 9-10
+  covered=100.0% uncovered=0    src/price.ts
+```
+
+the command is the first of these that applies:
+
+- `coverage.command` in `warpmap.json`, run as one line through the platform shell (`sh -c`,
+  or `cmd /d /s /c` on windows)
+- a `coverage` script in `package.json`, else a `test:coverage` one: `npm run <script>`
+- `vitest` in the package's dependencies or dev dependencies:
+  `node_modules/.bin/vitest run --coverage --coverage.reporter=lcov --coverage.reporter=json`
+- `jest` there: `node_modules/.bin/jest --coverage --coverageReporters=lcov --coverageReporters=json`
+- a python project (`pyproject.toml`, `setup.py`, `setup.cfg`, `pytest.ini`, `tox.ini`,
+  `requirements*.txt` or `conftest.py` at the root) that names `pytest-cov` in one of those files
+  or `Pipfile`: `pytest --cov --cov-report=xml`
+- any other python project: `coverage run -m pytest`, then `coverage xml`
+
+a found command runs as its own program with its arguments, never through a shell. warpmap
+installs nothing: when the program is not on `PATH` (or not under `node_modules/.bin`), it says
+which and prints the command it would have run, and exits 1. a suite that fails still writes its
+report, so the report is read and stderr names the exit code (`npm run coverage exited 1; reading
+the report it wrote`); exit 1 when the command wrote no report, or did not rewrite the one found.
+`--timeout` stops the command after that long (default `30m`, `0` waits for it) and exits 1
+without reading anything; on linux and macos the whole process group goes, on windows only the
+process warpmap started. `--run` and `--from` do not go together (exit 2).
 
 that is the whole audit loop: what is risky, what depends on it, what is untested.
 `warpmap report . -o audit.md` writes the same findings to one markdown file you can hand
@@ -528,7 +570,7 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
 - `coverage <dir>` - what the project's coverage report says ran: lines and functions in total,
   then per file the covered share and the lines that never ran as ranges (`--from`, `-n`,
   `--json`; see above); `--hot` and `--wide` list the hotspots and the widest-reach files with
-  lines that never ran instead
+  lines that never ran instead; `--run` runs the project's coverage command first (`--timeout`)
 
 **work with agents**
 - `brief <dir> <file>` - a context pack to hand an agent before it touches a file
@@ -737,6 +779,11 @@ everything is walked.
 
 `thresholds.blast` is where `risk` starts calling a change risky: a file with more than this
 many dependents, and no test, is what it reports and exits non-zero on. the default is 10.
+
+`coverage.command` is the line that writes your coverage report, `{"coverage": {"command": "make
+coverage"}}`. it only chooses what `coverage --run` runs, through the shell, in place of the
+command warpmap would look for (see the coverage section above); on its own it runs nothing, and
+no other command reads it.
 
 a malformed `warpmap.json` stops the command rather than being worked around. the numbers decide
 what the tool reports, so guessing them is worse than saying so.
@@ -1008,10 +1055,11 @@ worktree whose `.git` file holds an absolute path is refused. this covers warpma
 calls only, not the tools `collect` starts. `hotspots` and `ownership` also start
 `lizard --csv` when lizard is on
 your `PATH`. `collect` starts `gitleaks`, `lizard` and `jscpd`, each only when it is on your
-`PATH`.
+`PATH`. `coverage --run`, and nothing else, starts your own coverage command, and with it your test suite, which may use the network as it likes.
 
 two limits worth knowing. the test is about what warpmap links, not what a subprocess does:
-warpmap starts `git`, the optional tools above when it finds them, and nothing else, and what
+warpmap starts `git`, the optional tools above when it finds them, your coverage command on
+`--run`, and nothing else, and what
 those do from there is outside it. and
 the github action is a separate script, `ci/pr-ratchet.sh`, that runs on your runner: it calls
 the github api with `curl` to write the pull request comment, and runs `git fetch` for the base

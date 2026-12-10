@@ -19,6 +19,14 @@ import (
 type Config struct {
 	Ignore     []string   `json:"ignore"`
 	Thresholds Thresholds `json:"thresholds"`
+	Coverage   Coverage   `json:"coverage"`
+}
+
+// Coverage names the project's own coverage command. Only `coverage --run`
+// runs it: warpmap is pointed at repos its user did not write, so the file
+// alone must never start one.
+type Coverage struct {
+	Command string `json:"command"`
 }
 
 // Thresholds are the numbers a command compares against. Kept as a named

@@ -52,7 +52,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  ownership <dir>        knowledge risk (bus factor) on hotspots (--json)")
 	fmt.Fprintln(w, "  coupling <dir>         files that change together with no import between them (--json)")
 	fmt.Fprintln(w, "  testgap <dir>          untested files ranked by blast radius (--json)")
-	fmt.Fprintln(w, "  coverage <dir>         lines and functions that ran under the suite, from its report (--from file; --hot, --wide; --json)")
+	fmt.Fprintln(w, "  coverage <dir>         lines and functions that ran under the suite, from its report (--from file or --run; --hot, --wide; --json)")
 	fmt.Fprintln(w, "  report <dir>           full audit, markdown or --json (-o file; --sarif, --deps file, repeatable)")
 	fmt.Fprintln(w, "  dashboard <dir>        hotspot treemap as one html page (-o file)")
 	fmt.Fprintln(w, "  collect <dir> -o <f>   the evidence in one folder you read before sending")
