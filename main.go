@@ -53,7 +53,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  coupling <dir>         files that change together with no import between them (--json)")
 	fmt.Fprintln(w, "  testgap <dir>          untested files ranked by blast radius (--json)")
 	fmt.Fprintln(w, "  coverage <dir>         lines and functions that ran under the suite, from its report (--from file or --run; --hot, --wide; --json)")
-	fmt.Fprintln(w, "  report <dir>           full audit, markdown or --json (-o file; --sarif, --deps file, repeatable)")
+	fmt.Fprintln(w, "  report <dir>           full audit, markdown, --json or --format sarif (-o file; --sarif, --deps file, repeatable)")
 	fmt.Fprintln(w, "  dashboard <dir>        hotspot treemap as one html page (-o file)")
 	fmt.Fprintln(w, "  collect <dir> -o <f>   the evidence in one folder you read before sending")
 	fmt.Fprintln(w, "  baseline <dir>         save a snapshot for later comparison")
@@ -1091,6 +1091,7 @@ func reportCmd(args []string) int {
 	fset := flag.NewFlagSet("report", flag.ExitOnError)
 	out := fset.String("o", "", "write to a file instead of stdout")
 	asJSON := fset.Bool("json", false, "render the audit as json for the evidence pack")
+	format := fset.String("format", "", "markdown, json, or sarif (warpmap's own findings as SARIF 2.1.0)")
 	var scans pathList
 	fset.Var(&scans, "sarif", "read findings from a SARIF file a scanner wrote; repeat for more")
 	var depFiles pathList
@@ -1099,6 +1100,20 @@ func reportCmd(args []string) int {
 	dir := arg(parseArgs(fset, args), 0)
 	if dir == "" {
 		fmt.Fprintln(os.Stderr, "usage: warpmap report <dir>")
+		return 2
+	}
+	switch {
+	case *asJSON && *format == "":
+		*format = "json"
+	case *format == "":
+		*format = "markdown"
+	}
+	if *format != "markdown" && *format != "json" && *format != "sarif" {
+		fmt.Fprintf(os.Stderr, "--format %q: want markdown, json or sarif\n", *format)
+		return 2
+	}
+	if *asJSON && *format != "json" {
+		fmt.Fprintf(os.Stderr, "--json and --format %s ask for two formats\n", *format)
 		return 2
 	}
 	for _, given := range []struct {
@@ -1114,13 +1129,17 @@ func reportCmd(args []string) int {
 	}
 	r := buildReport(dir, months.since(), depFiles, scans...)
 	doc := r.Markdown()
-	if *asJSON {
-		pack, err := r.JSON()
+	if *format != "markdown" {
+		render := r.JSON
+		if *format == "sarif" {
+			render = r.SARIF
+		}
+		raw, err := render()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		doc = string(pack)
+		doc = string(raw)
 	}
 	if *out != "" {
 		if err := os.WriteFile(*out, []byte(doc), 0o644); err != nil {

@@ -434,6 +434,32 @@ it is `exposure`: `tested_by` (the report's path, or `imports`), `hot` (each wit
 `hotspot`, `score`, `churn`, and `lines` and `uncovered` when a report was read) and `wide` (`id`,
 `file`, `shipped`, and the same two).
 
+`warpmap report . --format sarif` prints warpmap's own findings as SARIF 2.1.0 instead, for GitHub
+code scanning or any other SARIF viewer (`--format markdown` and `--format json` are the other two,
+`--json` the same as the second; `-o` writes a file). it is one run, its tool `warpmap` at the
+release that ran and its `automationDetails.id` `warpmap/`, and it holds the maturity items that
+point at files: god modules, import cycles, dead code and the untested files, one result per item.
+each result's `ruleId` is the item's kind (`god-module`, `cycle`, `dead-code`, `untested`), its
+`wm-` id is the `warpmapId/v1` entry of `partialFingerprints`, its locations are the item's files,
+relative to the project, and its `level` is `note`, since the maturity rows measure and do not rate.
+the type-only edge share is a measurement of the graph, not a place to fix, and is left out. what
+other tools found never goes in: a file `--sarif` read stays that tool's own, so upload it beside
+warpmap's rather than through it (code scanning rejects one file holding two runs of a tool and
+category). paths are relative to the directory you pointed at, so run it on the repository root for
+code scanning to place them:
+
+```
+$ warpmap report . --format sarif -o warpmap.sarif
+```
+
+```yaml
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: warpmap.sarif
+```
+
+the job needs `security-events: write`.
+
 ### then keep it from getting worse
 
 snapshot the state you inherited, change something, and ask whether it got better or worse:

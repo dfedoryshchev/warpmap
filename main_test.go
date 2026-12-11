@@ -712,6 +712,67 @@ func TestReportNamesASarifFileItCannotRead(t *testing.T) {
 	}
 }
 
+func TestReportFormatSarifWritesWarpmapsRunAlone(t *testing.T) {
+	dir := t.TempDir()
+	windowProject(t, dir)
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "one")
+	scan := filepath.Join(t.TempDir(), "gitleaks.sarif")
+	log := `{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "gitleaks"}}, "results": [
+		{"ruleId": "generic-api-key", "message": {"text": "secret"},
+		 "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/busy.ts"}, "region": {"startLine": 3}}}]}]}]}`
+	if err := os.WriteFile(scan, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, code := reportBoth(t, dir, "--format", "sarif", "--sarif", scan)
+	if code != 0 {
+		t.Fatalf("report --format sarif exited %d", code)
+	}
+	var l struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Tool struct {
+				Driver struct {
+					Name    string `json:"name"`
+					Version string `json:"version"`
+				} `json:"driver"`
+			} `json:"tool"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(out), &l); err != nil {
+		t.Fatalf("report --format sarif is not json: %v\n%s", err, out)
+	}
+	if l.Version != "2.1.0" || len(l.Runs) != 1 || l.Runs[0].Tool.Driver.Name != "warpmap" || l.Runs[0].Tool.Driver.Version != version {
+		t.Fatalf("want one warpmap %s run of SARIF 2.1.0, got %+v", version, l)
+	}
+	if strings.Contains(out, "generic-api-key") {
+		t.Fatalf("the export carries the ingested gitleaks finding:\n%s", out)
+	}
+
+	file := filepath.Join(t.TempDir(), "warpmap.sarif")
+	if _, _, code := reportBoth(t, dir, "--format", "sarif", "-o", file); code != 0 {
+		t.Fatalf("report --format sarif -o exited %d", code)
+	}
+	if written, err := os.ReadFile(file); err != nil || !strings.Contains(string(written), `"name": "warpmap"`) {
+		t.Fatalf("-o did not write the SARIF log: %v\n%s", err, written)
+	}
+
+	for _, bad := range [][]string{{"--format", "xml"}, {"--json", "--format", "sarif"}} {
+		_, stderr, code := reportBoth(t, append([]string{dir}, bad...)...)
+		if code != 2 || stderr == "" {
+			t.Fatalf("report %v: exit %d, stderr %q; want a usage error", bad, code, stderr)
+		}
+	}
+	if md, _, code := reportBoth(t, dir, "--format", "markdown"); code != 0 || !strings.HasPrefix(md, "# warpmap audit\n") {
+		t.Fatalf("--format markdown is not the markdown audit: exit %d", code)
+	}
+	if pack, _, code := reportBoth(t, dir, "--json", "--format", "json"); code != 0 || !strings.HasPrefix(pack, "{\n  \"files\"") {
+		t.Fatalf("--json with --format json is not the json pack: exit %d", code)
+	}
+}
+
 func TestReportReadsDependencyFiles(t *testing.T) {
 	dir := chainProject(t)
 	scan := filepath.Join(t.TempDir(), "grype.json")

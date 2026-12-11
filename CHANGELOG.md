@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `report --format sarif` prints warpmap's own findings as SARIF 2.1.0 for GitHub code scanning
+  and other viewers: one run of tool `warpmap` at the running release, `automationDetails.id`
+  `warpmap/`, one `note` result per maturity item that points at files (god module, import cycle,
+  dead code, untested), the item's kind as `ruleId`, its `wm-` id under `partialFingerprints` and its
+  files as project-relative locations. Findings read with `--sarif` are never written into it.
+  `--format markdown|json` names the other two; `--json` stays, and with a different `--format` is a
+  usage error (exit 2)
 - `coverage --run` runs the project's own coverage command, then reads the report it wrote: the
   `coverage.command` line in `warpmap.json` through the platform shell, else a found command run as
   its own program (a `coverage` or `test:coverage` package script through `npm run`, the project's
