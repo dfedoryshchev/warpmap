@@ -44,7 +44,7 @@ func isEntryPoint(rel string) bool {
 		return true
 	case base == "__init__.py", base == "__main__.py":
 		return true
-	case isToolConfig(base):
+	case IsToolConfig(base):
 		return true
 	case IsTestPath(rel):
 		return true
@@ -52,9 +52,9 @@ func isEntryPoint(rel string) bool {
 	return false
 }
 
-// isToolConfig reports whether a lower-cased file name is `<tool>.config.<ext>`, which
+// IsToolConfig reports whether a lower-cased file name is `<tool>.config.<ext>`, which
 // the tool loads by name and nothing imports.
-func isToolConfig(base string) bool {
+func IsToolConfig(base string) bool {
 	for _, ext := range []string{".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"} {
 		if strings.HasSuffix(base, ".config"+ext) {
 			return true

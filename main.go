@@ -59,6 +59,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  baseline <dir>         save a snapshot for later comparison")
 	fmt.Fprintln(w, "  diff <dir>             ratchet: better or worse since the baseline")
 	fmt.Fprintln(w, "  risk <dir> <file>...   blast radius + test gaps for a change")
+	fmt.Fprintln(w, "  tests <dir> <file>...  the test files a change can break (- for stdin, or --base ref; --uncommitted, --why, --ignore)")
 	fmt.Fprintln(w, "  brief <dir> <file>     a context pack to hand an agent")
 	fmt.Fprintln(w, "  hazards <dir>          where an agent edit is most likely to do damage (--json)")
 	fmt.Fprintln(w, "  explain <dir>          narrate the top hotspot (LLM, offline fallback)")
@@ -1288,6 +1289,8 @@ func main() {
 		os.Exit(couplingCmd(os.Args[2:]))
 	case "risk":
 		os.Exit(riskCmd(os.Args[2:]))
+	case "tests":
+		os.Exit(testsCmd(os.Args[2:]))
 	case "hazards":
 		os.Exit(hazardsCmd(os.Args[2:]))
 	case "explain":

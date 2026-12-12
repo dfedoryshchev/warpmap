@@ -589,6 +589,9 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
 - `baseline <dir>` - snapshot the current state; exits 2 if a snapshot exists, `--force` replaces it
 - `diff <dir>` - did the change make the codebase better or worse? lists the modules that started importing each other; exits 1 on a structural regression (and on a warning with `--fail-on warn`), 2 when there is no baseline to compare against
 - `risk <dir> <file>...` - blast radius + test gaps for the files you are about to change; exits 2 when a file is not in the graph, so a mistyped path cannot pass the check; `--skip-missing` assesses the files it does hold and names the rest on stderr, which is what the Action uses
+- `tests <dir> <file>...` - the test files a change can break, one per line to hand to the
+  runner; `-` reads the list from stdin, `--base <ref>` from git; exits 3 when the change holds a
+  file the graph cannot place (see below)
 - `testgap <dir>` - untested files, ranked by how much depends on them, ties broken on direct
   shipped importers. `--json` prints `{"tested_by": ..., "untested": <count>, "types_only": <count>, "files": [...]}`,
   each row the `file`, its `blast` and `direct`, and `"types_only": true` on a file tests import
@@ -622,6 +625,63 @@ authors: `ownership` and `brief` count people, not name strings. git applies the
 `.mailmap` first, then commits that share an email, or a name up to case, count as one person,
 shown under the name they used most. someone who committed under a different name AND a different
 email, with no `.mailmap` line joining the two, still counts twice; add the line to fix the count.
+
+## the tests a change can break
+
+on a large suite, running every test on every change is slow, and picking folders by hand both
+misses tests and runs ones the change cannot reach. `tests` names the test files that reach the
+changed files, one per line, so the list can go straight to the runner:
+
+```
+$ warpmap tests . src/store/session.ts
+tests/session.test.ts
+tests/widget.test.tsx
+2 of 3 test files selected
+```
+
+a test is selected when it is part of the change, or when it imports a changed file directly or
+through others, at any depth (the blast radius `trace` lists, tests only). an `import type` counts:
+a type change breaks a type check. stdout holds the paths, relative to the directory, in path
+order, and the count goes to stderr. `--why` adds the changed files each test reaches, which is for
+reading rather than for the runner:
+
+```
+$ warpmap tests . --base main --uncommitted --why
+tests/client.test.ts  via src/api/client.ts
+tests/session.test.ts  via src/store/session.ts
+tests/widget.test.tsx  via src/store/session.ts
+3 of 3 test files selected
+```
+
+the changed files come from the command line, from stdin one per line with `-`, or from git:
+`--base <ref>` reads `git diff --name-only <ref>...HEAD`, what the branch changed since it left
+`<ref>`, and `--uncommitted` adds the files changed since the last commit, staged or not, and the
+untracked files git does not ignore (alone, it reads only those). only changes under the directory
+are read, and only tests under it are selected, so point it at the root that holds both. a file
+whose timestamp moved with no change to its content can still read as changed; that only selects
+more.
+
+some changes the graph cannot answer for. a changed file it does not hold (`package.json`, a
+lockfile, `tsconfig.json`, `warpmap.json`, a `.json` or `.snap` a test reads, any file outside
+`.ts`, `.tsx`, `.js`, `.jsx` and `.py`, a file in a directory the walk skips), a `<tool>.config.<ext>` such as `vitest.config.ts`, and a
+deleted source file all make the selection untrustworthy. the graph is built from the files on
+disk, so it no longer knows what imported a deleted one, and warpmap does not rebuild the old
+graph from the base ref. then it prints `run the full suite: <file> ...` on stderr for each such
+file, prints nothing on stdout, and exits 3. `--ignore <pattern>` (repeatable) excuses the
+files it matches, read the way `warpmap.json` reads `ignore`, against the path and against the file
+name, so `--ignore '*.md'` lets a docs change through. a deleted test file has nothing left to run
+and is only named on stderr. a changed `conftest.py` selects every test under its directory, since
+pytest loads it by place, not by import; it is never listed itself.
+
+exit codes: `0` with a selection (an empty one included), `2` when the command was called wrong
+or git could not read the ref, `3` for run the full suite.
+
+what the graph cannot see, and so `tests` cannot either: a dynamic import with a computed path, a
+path built from strings, a source file a test reads at run time instead of importing it, and a
+global setup file a runner config names. none of it shows up as an import, so a change there
+selects too little and says nothing. a coverage report does not help here: a merged report says which lines the suite ran, not
+which test ran them, so the selection stays on the graph even when `testgap` reads one. keep the
+full suite running on the main branch; the selection is for the loop before that.
 
 ## files that change together
 

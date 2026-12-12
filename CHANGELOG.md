@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `tests <dir> <file>...` prints the test files a change can break, one project-relative path per
+  line in path order, with `N of M test files selected` on stderr: a test that is part of the
+  change, or that imports a changed file directly or through others, type-only imports included.
+  `-` reads the changed files from stdin, `--base <ref>` from `git diff --name-only <ref>...HEAD`,
+  and `--uncommitted` adds the files changed since the last commit and the untracked ones; `--why`
+  names the changed files each test reaches. A changed file the graph does not hold, a
+  `<tool>.config.<ext>` or a deleted source file prints `run the full suite` naming it on stderr,
+  nothing on stdout, and exits 3, unless `--ignore <pattern>` excuses it; a changed `conftest.py`
+  selects every test under its directory
 - `report --format sarif` prints warpmap's own findings as SARIF 2.1.0 for GitHub code scanning
   and other viewers: one run of tool `warpmap` at the running release, `automationDetails.id`
   `warpmap/`, one `note` result per maturity item that points at files (god module, import cycle,
