@@ -609,6 +609,8 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
 - `hazards <dir>` - where an agent edit is most likely to do damage, the guardrails and
   instruction files the repo has, and a floor on the commits that name an agent (`--json`; see
   below)
+- `agents <dir>` - the top hotspots, their shipped dependents and whether a test runs them, as a
+  short block for `AGENTS.md` (`-o FILE` writes it; see below)
 
 json from `hotspots`, `ownership` and `testgap` names files the way their text does, relative to
 the analysed directory with forward slashes; `-n` caps the list, and a project with nothing to
@@ -1108,6 +1110,25 @@ agent not on the list is not seen. so the line says "at least", never a share of
 (`at_least`, `in_hotspots_at_least`, `by_agent`, `window`). `report` carries the section as the last of
 its lead signals, ranked on the report's own hotspots table, and the same object as `agent_hazards` in
 its json.
+
+### the risk map as agent instructions
+
+an instruction file is read by every agent that opens the repo, with or without the MCP server.
+`warpmap agents <dir>` prints the top hotspots (`-n`, default 5), each with its churn in the window,
+its shipped dependents and whether a test runs it, under a line asking for care, a test run and a
+local change. it states facts from the numbers `hazards` and `brief` already use; it has no rules,
+severities or enforcement. the plain text goes to stdout; `--json` on `hazards` is the machine
+form.
+
+`-o AGENTS.md` writes the block between `<!-- warpmap:begin -->` and `<!-- warpmap:end -->`. a re-run
+replaces only what sits between them and leaves every other line alone, another tool's block
+included; a file with no block gets one appended; a file with one marker but not the other is left
+untouched and the command exits 1.
+
+Claude Code reads `AGENTS.md` only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`
+sits in the directory or above it, unless that file imports it. when `-o` writes an `AGENTS.md`
+with such a file in reach, one stderr line says so; an `@AGENTS.md` line in `CLAUDE.md` fixes it,
+and warpmap never edits `CLAUDE.md`.
 
 ## what talks to the network
 

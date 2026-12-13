@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `agents <dir>` prints the top hotspots (`-n`, default 5) as a block for `AGENTS.md`: churn in the
+  window, shipped dependents and whether a test runs each file, under a line asking for care, a test
+  run and a local change. `-o FILE` writes it between `<!-- warpmap:begin -->` and
+  `<!-- warpmap:end -->`, replacing only a block it wrote before and leaving every other byte of the
+  file alone; a file with no block gets one appended, and a file with only one of the two markers is
+  left untouched with exit 1. Writing an `AGENTS.md` that a `CLAUDE.md`, `.claude/CLAUDE.md` or
+  `CLAUDE.local.md` in its directory or above shadows prints one stderr line saying Claude Code will
+  not see the block by default and that an `@AGENTS.md` line in `CLAUDE.md` fixes it; `CLAUDE.md` is
+  never edited
 - `tests <dir> <file>...` prints the test files a change can break, one project-relative path per
   line in path order, with `N of M test files selected` on stderr: a test that is part of the
   change, or that imports a changed file directly or through others, type-only imports included.
