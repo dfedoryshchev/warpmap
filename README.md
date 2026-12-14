@@ -970,7 +970,7 @@ $ warpmap mcp
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","clientInfo":{"name":"demo","version":"0.0.0"}}}
 {"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"warpmap","version":"0.2.0-dev"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"id":2,"jsonrpc":"2.0","result":{"tools":[{"description":"rank the riskiest files (churn x complexity)","inputSchema":{"properties":{"dir":{"type":"string"}},"required":["dir"],"type":"object"},"name":"hotspots"},{"description":"blast radius: files that depend on a given file","inputSchema":{"properties":{"dir":{"type":"string"},"file":{"type":"string"}},"required":["dir","file"],"type":"object"},"name":"trace"},{"description":"blast radius + test gaps for the files a change touches, with a verdict","inputSchema":{"properties":{"dir":{"type":"string"},"files":{"items":{"type":"string"},"type":"array"}},"required":["dir","files"],"type":"object"},"name":"risk"},{"description":"untested files ranked by blast radius","inputSchema":{"properties":{"dir":{"type":"string"}},"required":["dir"],"type":"object"},"name":"testgap"}]}}
+{"id":2,"jsonrpc":"2.0","result":{"tools":[{"description":"rank the riskiest files (churn x complexity)","inputSchema":{"properties":{"dir":{"type":"string"}},"required":["dir"],"type":"object"},"name":"hotspots"},{"description":"blast radius: files that depend on a given file","inputSchema":{"properties":{"dir":{"type":"string"},"file":{"type":"string"}},"required":["dir","file"],"type":"object"},"name":"trace"},{"description":"blast radius + test gaps for the files a change touches, with a verdict","inputSchema":{"properties":{"dir":{"type":"string"},"files":{"items":{"type":"string"},"type":"array"}},"required":["dir","files"],"type":"object"},"name":"risk"},{"description":"untested files ranked by blast radius","inputSchema":{"properties":{"dir":{"type":"string"}},"required":["dir"],"type":"object"},"name":"testgap"},{"description":"the test files a change can break: tests (run only these), or fullSuite true with the reason","inputSchema":{"properties":{"base":{"type":"string"},"dir":{"type":"string"},"files":{"items":{"type":"string"},"type":"array"},"ignore":{"items":{"type":"string"},"type":"array"},"uncommitted":{"type":"boolean"}},"required":["dir"],"type":"object"},"name":"tests"}]}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hotspots","arguments":{"dir":"."}}}
 {"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"src/store/session.ts  1.000\nsrc/api/client.ts  0.360\nsrc/ui/Widget.tsx  0.096\nsrc/util/format.ts  0.072\nsrc/util/uuid.ts  0.024\nsrc/api/index.ts  0.008\nsrc/store/index.ts  0.008\n","type":"text"}]}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trace","arguments":{"dir":".","file":"src/store/session.ts"}}}
@@ -985,7 +985,8 @@ including a line that is not valid JSON, is skipped with no reply at all, so a c
 block waiting for one. a `tools/call` naming a tool it does not have is answered, but as
 ordinary text (`unknown tool: hotspot`) rather than a JSON-RPC error.
 
-every tool returns a single text block. `hotspots` is the ranking, up to ten lines, without the
+every tool returns a single text block; `tests` adds a structured result beside it, described
+below. `hotspots` is the ranking, up to ten lines, without the
 churn and complexity columns; it ranks the TypeScript, JavaScript and Python files with the
 internal measure, so it is the order `warpmap hotspots` prints when the project has no other
 languages and lizard is not on the `PATH`. each line is the path
@@ -1030,6 +1031,34 @@ four things worth knowing before wiring it up:
   window is ranked by complexity alone, the same caveat as the first audit above. the line
   counting the window's commits goes to the server's stderr, never into the tool's text.
 
+`tests` is the selection from [the tests a change can break](#the-tests-a-change-can-break) as a
+tool, so a harness can run only the tests a change reaches between steps and the full suite before
+it hands back. it takes `dir` and either `files` (paths relative to `dir`) or `base` (a ref, read
+as `git diff --name-only <base>...HEAD`, with `uncommitted: true` to add the working tree and the
+untracked files), and `ignore` patterns as the command's `--ignore`. naming both, or neither, is an
+error result, and so is a ref git cannot read; the server goes on answering. the text block is the
+paths one per line, or `run the full suite: <file> <why>` lines. the result also carries
+`structuredContent`:
+
+```
+{"tests":["tests/session.test.ts"],"via":{"tests/session.test.ts":["src/store/session.ts"]},
+ "total":3,"fullSuite":false,"reason":"","forced":[],"deletedTests":[]}
+```
+
+when the graph cannot answer for a file (a `package.json`, a deleted source file, the cases the
+section above lists) `fullSuite` is `true`, `tests` is empty, `reason` names each file with its
+why and `forced` lists them one by one. that is an answer, not an error: the harness runs
+everything. the command and the tool call the same function, so they select the same files.
+
+one measured run, on [react-formkit](https://github.com/dfedoryshchev/react-formkit) at
+`5f9012b2e59f531faa708d680e7b52a88e15f685`: a change to
+`src/validation/validators/common.validators.ts` selects 8 of its 38 test files (37 run by
+`vitest run`, plus one type-only `*.test-d.tsx`). `vitest run` over the whole suite reported 140.85s
+(37 test files, 776 tests); `vitest run` over the 8 selected
+files reported 20.64s (137 tests). one run of each on one Windows machine, with the dependencies
+already installed and the vitest duration as the figure; a file that more tests import,
+`src/field/Field.tsx`, selects 25 of 38, so the saving depends on what the change touches.
+
 what an agent does with this is the audit loop one file at a time: `hotspots` to find where the
 risk sits, then `trace` on the file it is about to edit, then `risk` on the whole set of files
 the change will touch. a high count is the signal to read the dependents first, or to insist on
@@ -1037,7 +1066,7 @@ a test, rather than to start typing; `testgap` says where that test would buy th
 
 the runner i use is [agentweft](https://github.com/dfedoryshchev/agentweft), which starts an MCP
 server as a subprocess and speaks the same line-delimited JSON-RPC. nothing above is specific to
-it: the surface is four tools over stdio, and any MCP client can drive it.
+it: the surface is five tools over stdio, and any MCP client can drive it.
 
 an agent that runs `risk` before an edit and, on a risky verdict, parks the change for a person
 with warpmap's output as the reason, from the command line and over MCP, is in

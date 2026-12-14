@@ -60,11 +60,24 @@ func toolSpecs() []map[string]any {
 		},
 		"required": []string{"dir", "files"},
 	}
+	paths := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+	testsArg := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"dir":         map[string]any{"type": "string"},
+			"files":       paths,
+			"base":        map[string]any{"type": "string"},
+			"uncommitted": map[string]any{"type": "boolean"},
+			"ignore":      paths,
+		},
+		"required": []string{"dir"},
+	}
 	return []map[string]any{
 		{"name": "hotspots", "description": "rank the riskiest files (churn x complexity)", "inputSchema": dirArg},
 		{"name": "trace", "description": "blast radius: files that depend on a given file", "inputSchema": traceArg},
 		{"name": "risk", "description": "blast radius + test gaps for the files a change touches, with a verdict", "inputSchema": riskArg},
 		{"name": "testgap", "description": "untested files ranked by blast radius", "inputSchema": dirArg},
+		{"name": "tests", "description": "the test files a change can break: tests (run only these), or fullSuite true with the reason", "inputSchema": testsArg},
 	}
 }
 
@@ -123,13 +136,88 @@ func replyMissing(id json.RawMessage, missing []string) {
 	})
 }
 
+func replyError(id json.RawMessage, text string) {
+	reply(id, map[string]any{
+		"content": []map[string]any{{"type": "text", "text": text}},
+		"isError": true,
+	})
+}
+
+// replyTests answers the tests tool with the selection `warpmap tests` prints.
+// Run the full suite is an answer, not an error: fullSuite is set, reason names
+// the files that forced it, and tests is empty.
+func replyTests(id json.RawMessage, dir string, files []string, base string, uncommitted bool, ignore []string, sources func(string) []string) {
+	fromGit := base != "" || uncommitted
+	if (len(files) == 0) == !fromGit {
+		replyError(id, "tests needs either files or a base ref (base, uncommitted), not both and not neither")
+		return
+	}
+	changed := files
+	if fromGit {
+		c, err := trace.GitChanged(dir, base, uncommitted)
+		if err != nil {
+			replyError(id, fmt.Sprintf("tests: %v", err))
+			return
+		}
+		changed = c
+	}
+	s, _ := trace.TestsFor(dir, graph.Build(sources(dir)), changed, ignore)
+
+	type forced struct {
+		File string `json:"file"`
+		Why  string `json:"why"`
+	}
+	out := map[string]any{
+		"tests":        []string{},
+		"via":          map[string][]string{},
+		"total":        s.Total,
+		"fullSuite":    len(s.Full) > 0,
+		"reason":       "",
+		"forced":       []forced{},
+		"deletedTests": []string{},
+	}
+	var text strings.Builder
+	if len(s.Full) > 0 {
+		var reasons []string
+		var fs []forced
+		for _, f := range s.Full {
+			reasons = append(reasons, f.File+" "+f.Why)
+			fs = append(fs, forced{f.File, f.Why})
+			fmt.Fprintf(&text, "run the full suite: %s %s\n", f.File, f.Why)
+		}
+		out["reason"] = strings.Join(reasons, "; ")
+		out["forced"] = fs
+	} else {
+		if len(s.Tests) > 0 {
+			out["tests"] = s.Tests
+			out["via"] = s.Via
+		}
+		for _, t := range s.Tests {
+			text.WriteString(t + "\n")
+		}
+		if len(s.Tests) == 0 {
+			text.WriteString("no test file reaches the change\n")
+		}
+		if len(s.DeletedTests) > 0 {
+			out["deletedTests"] = s.DeletedTests
+		}
+	}
+	reply(id, map[string]any{
+		"content":           []map[string]any{{"type": "text", "text": text.String()}},
+		"structuredContent": out,
+	})
+}
+
 func handleCall(req request, sources func(string) []string) {
 	var p struct {
 		Name string `json:"name"`
 		Args struct {
-			Dir   string   `json:"dir"`
-			File  string   `json:"file"`
-			Files []string `json:"files"`
+			Dir         string   `json:"dir"`
+			File        string   `json:"file"`
+			Files       []string `json:"files"`
+			Base        string   `json:"base"`
+			Uncommitted bool     `json:"uncommitted"`
+			Ignore      []string `json:"ignore"`
 		} `json:"arguments"`
 	}
 	json.Unmarshal(req.Params, &p)
@@ -199,6 +287,9 @@ func handleCall(req request, sources func(string) []string) {
 		var b strings.Builder
 		risk.Assess(p.Args.Dir, g, tested(p.Args.Dir, files), p.Args.Files, cfg.Thresholds.Blast).Write(&b)
 		text = b.String()
+	case "tests":
+		replyTests(req.ID, p.Args.Dir, p.Args.Files, p.Args.Base, p.Args.Uncommitted, p.Args.Ignore, sources)
+		return
 	default:
 		text = "unknown tool: " + p.Name
 	}

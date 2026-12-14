@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- the MCP server has a fifth tool, `tests`, the selection `warpmap tests` makes, for an agent
+  harness to run only those tests between steps and the full suite before it hands back. It takes
+  `dir` and either `files` or `base` (a ref, with `uncommitted` to add the working tree), and
+  `ignore` patterns as the command's `--ignore`. The reply is the paths as text and, as
+  `structuredContent`, `tests`, `via`, `total`, `fullSuite`, `reason`, `forced` and `deletedTests`;
+  run the full suite is `fullSuite: true` with `reason` naming the files, not an error. A bad ref,
+  or files and a base together, is a tool error and the server keeps answering. The command and the
+  tool call one function, so they cannot disagree
 - `agents <dir>` prints the top hotspots (`-n`, default 5) as a block for `AGENTS.md`: churn in the
   window, shipped dependents and whether a test runs each file, under a line asking for care, a test
   run and a local change. `-o FILE` writes it between `<!-- warpmap:begin -->` and

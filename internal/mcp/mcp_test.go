@@ -81,7 +81,7 @@ func TestToolsListOffersRiskAndTestgap(t *testing.T) {
 			riskSchema = spec["inputSchema"].(map[string]any)
 		}
 	}
-	if got, want := strings.Join(names, ","), "hotspots,trace,risk,testgap"; got != want {
+	if got, want := strings.Join(names, ","), "hotspots,trace,risk,testgap,tests"; got != want {
 		t.Fatalf("tools/list offers %s, want %s", got, want)
 	}
 	files, _ := riskSchema["properties"].(map[string]any)["files"].(map[string]any)
@@ -179,13 +179,143 @@ func TestTraceAndRiskToolsAnswerAnErrorForAFileThatIsNotInTheGraph(t *testing.T)
 	}
 }
 
+// selectionProject: src/leaf.ts reaches its test only through the barrel src/index.ts,
+// src/other.ts has a test of its own.
+func selectionProject(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"package.json":        `{"name": "p"}`,
+		"src/leaf.ts":         "export const leaf = 1;\n",
+		"src/index.ts":        "export * from './leaf';\n",
+		"src/other.ts":        "export const other = 2;\n",
+		"tests/leaf.test.ts":  "import { leaf } from '../src';\ntest('l', () => leaf);\n",
+		"tests/other.test.ts": "import { other } from '../src/other';\ntest('o', () => other);\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+type testsAnswer struct {
+	Tests     []string            `json:"tests"`
+	Via       map[string][]string `json:"via"`
+	Total     int                 `json:"total"`
+	FullSuite bool                `json:"fullSuite"`
+	Reason    string              `json:"reason"`
+	Forced    []struct {
+		File string `json:"file"`
+		Why  string `json:"why"`
+	} `json:"forced"`
+}
+
+func callTests(t *testing.T, args map[string]any) (testsAnswer, string, bool) {
+	t.Helper()
+	raw := callRaw(t, "tests", args)
+	var resp struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			Structured *testsAnswer `json:"structuredContent"`
+			IsError    bool         `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Result.Content) != 1 {
+		t.Fatalf("reply %q: %v", raw, err)
+	}
+	var ans testsAnswer
+	if resp.Result.Structured != nil {
+		ans = *resp.Result.Structured
+	} else if !resp.Result.IsError {
+		t.Fatalf("a successful tests call carries no structuredContent: %s", raw)
+	}
+	return ans, resp.Result.Content[0].Text, resp.Result.IsError
+}
+
+func TestTestsToolReturnsTheSelectionTheCommandPrints(t *testing.T) {
+	dir := selectionProject(t)
+	ans, text, isError := callTests(t, map[string]any{"dir": dir, "files": []string{"src/leaf.ts", "src/leaf.ts"}})
+	if isError || ans.FullSuite {
+		t.Fatalf("error %v, full suite %v: %s", isError, ans.FullSuite, text)
+	}
+	if got := strings.Join(ans.Tests, ","); got != "tests/leaf.test.ts" {
+		t.Errorf("tests = %q, want only tests/leaf.test.ts", got)
+	}
+	if ans.Total != 2 {
+		t.Errorf("total = %d, want 2", ans.Total)
+	}
+	if got := strings.Join(ans.Via["tests/leaf.test.ts"], ","); got != "src/leaf.ts" {
+		t.Errorf("via = %q, want src/leaf.ts", got)
+	}
+	if text != "tests/leaf.test.ts\n" {
+		t.Errorf("text = %q, want the paths one per line", text)
+	}
+	ans, _, _ = callTests(t, map[string]any{"dir": dir, "files": []string{"src/other.ts", "tests/leaf.test.ts"}})
+	if got := strings.Join(ans.Tests, ","); got != "tests/leaf.test.ts,tests/other.test.ts" {
+		t.Errorf("tests = %q, want both in path order", got)
+	}
+	ans, _, _ = callTests(t, map[string]any{"dir": dir, "files": []string{"src/leaf.ts", "package.json"}, "ignore": []string{"package.json"}})
+	if got := strings.Join(ans.Tests, ","); ans.FullSuite || got != "tests/leaf.test.ts" {
+		t.Errorf("ignored package.json: tests = %q, full suite %v", got, ans.FullSuite)
+	}
+}
+
+func TestTestsToolSaysRunTheFullSuiteForAManifest(t *testing.T) {
+	ans, text, isError := callTests(t, map[string]any{"dir": selectionProject(t), "files": []string{"src/leaf.ts", "package.json"}})
+	if isError {
+		t.Fatalf("run the full suite is an answer, not an error: %s", text)
+	}
+	if !ans.FullSuite || len(ans.Tests) != 0 {
+		t.Errorf("full suite %v, tests %v", ans.FullSuite, ans.Tests)
+	}
+	if !strings.HasPrefix(ans.Reason, "package.json ") || !strings.Contains(text, "run the full suite: package.json") {
+		t.Errorf("reason %q, text %q should name package.json", ans.Reason, text)
+	}
+	if len(ans.Forced) != 1 || ans.Forced[0].File != "package.json" {
+		t.Errorf("forced = %v", ans.Forced)
+	}
+}
+
+func TestTestsToolReadsABaseRefAndAnswersABadOneAsAToolError(t *testing.T) {
+	dir := selectionProject(t)
+	gitIn(t, dir, "init")
+	gitIn(t, dir, "add", "--", ".")
+	gitIn(t, dir, "commit", "-m", "base")
+	gitIn(t, dir, "tag", "start")
+	commit(t, dir, "src/leaf.ts", "export const leaf = 3;\n")
+	ans, text, isError := callTests(t, map[string]any{"dir": dir, "base": "start"})
+	if isError || strings.Join(ans.Tests, ",") != "tests/leaf.test.ts" {
+		t.Errorf("base start: error %v, tests %v, text %q", isError, ans.Tests, text)
+	}
+	for label, args := range map[string]map[string]any{
+		"unknown ref":   {"dir": dir, "base": "no-such-ref"},
+		"option as ref": {"dir": dir, "base": "--output=x"},
+		"nothing named": {"dir": dir},
+		"both":          {"dir": dir, "base": "start", "files": []string{"src/leaf.ts"}},
+	} {
+		if _, text, isError := callTests(t, args); !isError || text == "" {
+			t.Errorf("%s: error %v, text %q, want a tool error", label, isError, text)
+		}
+	}
+	if ans, _, isError := callTests(t, map[string]any{"dir": dir, "files": []string{"src/other.ts"}}); isError || len(ans.Tests) != 1 {
+		t.Errorf("the server answers after a failed call: error %v, tests %v", isError, ans.Tests)
+	}
+}
+
 func callText(t *testing.T, tool string, args map[string]any) string {
 	t.Helper()
 	text, _ := callResult(t, tool, args)
 	return text
 }
 
-func callResult(t *testing.T, tool string, args map[string]any) (string, bool) {
+func callRaw(t *testing.T, tool string, args map[string]any) []byte {
 	t.Helper()
 	params, _ := json.Marshal(map[string]any{"name": tool, "arguments": args})
 	r, w, err := os.Pipe()
@@ -198,6 +328,12 @@ func callResult(t *testing.T, tool string, args map[string]any) (string, bool) {
 	os.Stdout = stdout
 	w.Close()
 	raw, _ := io.ReadAll(r)
+	return raw
+}
+
+func callResult(t *testing.T, tool string, args map[string]any) (string, bool) {
+	t.Helper()
+	raw := callRaw(t, tool, args)
 	var resp struct {
 		Result struct {
 			Content []struct {
