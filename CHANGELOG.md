@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 ## Unreleased
 
 ### Added
+- `badge <dir>` prints a shields.io endpoint json (`schemaVersion`, `label`, `message`, `color`) for
+  the share of source files no test runs, the count `testgap` and the report's untested row use
+  (a coverage report when one is found, else the files no test imports), and `-o FILE` writes it
+  instead. The colour is `brightgreen` for none, `green` up to 10%, `yellow` up to 25%, `orange` up
+  to 75% and `red` above that; a project with no source files is `lightgrey`. shields.io renders
+  the badge from the json, warpmap generates no image
 - the MCP server has a fifth tool, `tests`, the selection `warpmap tests` makes, for an agent
   harness to run only those tests between steps and the full suite before it hands back. It takes
   `dir` and either `files` or `base` (a ref, with `uncommitted` to add the working tree), and

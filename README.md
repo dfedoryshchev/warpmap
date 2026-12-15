@@ -611,6 +611,8 @@ a hit and a miss, is in [examples/blast-radius-before-a-refactor.md](examples/bl
   below)
 - `agents <dir>` - the top hotspots, their shipped dependents and whether a test runs them, as a
   short block for `AGENTS.md` (`-o FILE` writes it; see below)
+- `badge <dir>` - the share of source files no test runs, as a shields.io endpoint json (`-o FILE`;
+  see below)
 
 json from `hotspots`, `ownership` and `testgap` names files the way their text does, relative to
 the analysed directory with forward slashes; `-n` caps the list, and a project with nothing to
@@ -1158,6 +1160,35 @@ Claude Code reads `AGENTS.md` only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `
 sits in the directory or above it, unless that file imports it. when `-o` writes an `AGENTS.md`
 with such a file in reach, one stderr line says so; an `@AGENTS.md` line in `CLAUDE.md` fixes it,
 and warpmap never edits `CLAUDE.md`.
+
+## a badge for your readme
+
+`warpmap badge <dir>` prints a [shields.io endpoint](https://shields.io/badges/endpoint-badge)
+document and nothing else, or writes it with `-o FILE`; shields draws the badge, warpmap draws
+nothing:
+
+```
+{
+  "schemaVersion": 1,
+  "label": "untested",
+  "message": "12 of 41 (29%)",
+  "color": "orange"
+}
+```
+
+the number is the one `testgap` and the report's untested row count: the source files no test runs,
+out of the source files that are not tests. it reads a coverage report when the project holds one
+and otherwise the files no test imports, so it says which of the two on stderr. a file tests import
+only for their types is not counted. the colour follows the share: none is `brightgreen`, up to 10%
+`green`, up to 25% `yellow`, up to 75% `orange`, above that `red`; a project with no source files
+reads `no source files` in `lightgrey`.
+
+host the file where shields can fetch it over https, for example the output of a CI step published
+next to your pages, and point the badge at it:
+
+```
+![untested](https://img.shields.io/endpoint?url=https%3A%2F%2Fexample.com%2Fwarpmap-badge.json)
+```
 
 ## what talks to the network
 

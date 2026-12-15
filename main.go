@@ -63,6 +63,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  brief <dir> <file>     a context pack to hand an agent")
 	fmt.Fprintln(w, "  hazards <dir>          where an agent edit is most likely to do damage (--json)")
 	fmt.Fprintln(w, "  agents <dir>           the risk map as an AGENTS.md block (-o FILE updates its marked block)")
+	fmt.Fprintln(w, "  badge <dir>            a shields.io endpoint json: the share of source files no test runs (-o FILE)")
 	fmt.Fprintln(w, "  explain <dir>          narrate the top hotspot (LLM, offline fallback)")
 	fmt.Fprintln(w, "  mcp                    run as an MCP server over stdio")
 	fmt.Fprintln(w, "  help, version          this list, or the version")
@@ -1296,6 +1297,8 @@ func main() {
 		os.Exit(hazardsCmd(os.Args[2:]))
 	case "agents":
 		os.Exit(agentsCmd(os.Args[2:]))
+	case "badge":
+		os.Exit(badgeCmd(os.Args[2:]))
 	case "explain":
 		os.Exit(explainCmd(os.Args[2:]))
 	case "brief":
