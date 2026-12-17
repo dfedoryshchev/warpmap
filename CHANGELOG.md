@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Known limitations
+- the README gains a "known limits" section collecting what `tests`, the MCP `tests` tool, `badge`
+  and `agents -o` cannot see, each pointing at the command it concerns
+
 ### Added
 - `badge <dir>` prints a shields.io endpoint json (`schemaVersion`, `label`, `message`, `color`) for
   the share of source files no test runs, the count `testgap` and the report's untested row use

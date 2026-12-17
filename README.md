@@ -1238,6 +1238,25 @@ the receipt is one test:
 $ go test -run TestAnalysisPackagesLinkNoNetworkStack .
 ```
 
+## known limits
+
+what the commands already say they cannot see, in one place:
+
+- `tests`: a deleted source file forces `run the full suite`, because the graph is built from the
+  files on disk and the base ref's graph is not rebuilt. a global setup file a runner config names
+  is not detected, so a change there selects too little and says nothing. only changes under the
+  directory it was given are read. see [the tests a change can break](#the-tests-a-change-can-break).
+- the MCP server: the `tests` tool replies with `structuredContent`, while the server answers
+  `initialize` with protocol version `2024-11-05`. the text block carries the selected paths, or the
+  `run the full suite` lines; `via`, `total` and `deletedTests` are only in the structured part.
+- `badge`: a project with no `.ts`, `.tsx`, `.js`, `.jsx` or `.py` file reads `no source files` in
+  `lightgrey`, whatever else it holds.
+- `agents -o`: the check for a `CLAUDE.md` that hides the written `AGENTS.md` looks in the output
+  directory and in every directory above it, up to the filesystem root, so a `CLAUDE.md` outside
+  the project can set off the stderr line.
+- what a subprocess does is outside the no-network test; see
+  [what talks to the network](#what-talks-to-the-network).
+
 ## why
 
 most bugs in unfamiliar code come from not seeing what a change will ripple into. warpmap makes
